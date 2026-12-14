@@ -1,0 +1,37 @@
+cff-version: 1.2.0
+message: "Please cite the paper and the archived version of this repository."
+title: "eta-r1-code: reproduction of the paper 'Lumping magnetisation transfer into the MP2RAGE inversion efficiency yields consistent R1 across protocols and resolutions'"
+type: software
+version: 1.0.0
+license: MIT
+authors:
+  - family-names: Lund
+    given-names: Torben Ellegaard
+    orcid: "https://orcid.org/0000-0002-9002-4676"
+    affiliation: "Center of Functionally Integrative Neuroscience (CFIN), Aarhus University, Denmark"
+  - family-names: Sangill
+    given-names: Ryan
+    orcid: "https://orcid.org/0000-0002-0307-1336"
+    affiliation: "Center of Functionally Integrative Neuroscience (CFIN), Aarhus University, Denmark"
+  - family-names: Vinding
+    given-names: Mads Sloth
+    orcid: "https://orcid.org/0000-0002-0149-583X"
+    affiliation: "Center of Functionally Integrative Neuroscience (CFIN), Aarhus University, Denmark"
+keywords:
+  - MP2RAGE
+  - R1 mapping
+  - magnetisation transfer
+  - inversion efficiency
+  - reproducibility
+  - MATLAB
+references:
+  - type: article
+    title: "Lumping magnetisation transfer into the MP2RAGE inversion efficiency yields consistent R1 across protocols and resolutions"
+    authors:
+      - family-names: Lund
+        given-names: Torben Ellegaard
+      - family-names: Sangill
+        given-names: Ryan
+      - family-names: Vinding
+        given-names: Mads Sloth
+    year: 2026

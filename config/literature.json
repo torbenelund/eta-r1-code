@@ -1,0 +1,113 @@
+{
+  "_comment": "Values from the literature that the eta paper quotes or the analysis uses, in the units of the text, each with the bibitem key of its source. literature_keys writes them as lit/... keys; the scripts read them with er1.io.literature.",
+  "vendorEta": {
+    "value": 0.96,
+    "_cite": "mp2ragescripts",
+    "_note": "default inversion efficiency of the vendor's adiabatic pulse in the MP2RAGE scripts: func/MPRAGEfunc.m, inversionefficiency=0.96 ('inversion efficiency of the Siemens MP2RAGE PULSE'); verified on GitHub 04.12.2026"
+  },
+  "callaghan2015": {
+    "beta0": 0.2677,
+    "beta2": 0.0025,
+    "_cite": "callaghan2015",
+    "_note": "R1 = beta0 + beta1 MTsat + beta2 R2*; global parameters at 3 T, Table 1 (mean +- SD across the cohort): beta0 = 0.2677 +- 0.0142 s^-1 (R1 of free water), beta1 = 0.3971 +- 0.0184 s^-1/p.u., beta2 = 0.0025 +- 0.0009 (CV 37 %); verified 04.12.2026"
+  },
+  "weiskopf2013": {
+    "R2star": {
+      "GM": 15.2,
+      "CN": 18.2
+    },
+    "_cite": "weiskopf2013",
+    "_note": "R2* [s^-1] at 3 T, Table 1, five healthy subjects (24 +- 2 y), multi-parameter mapping: GM (cortex) 15.2 +- 0.4, head of caudate 18.2 +- 1.2, WM 21.0 +- 0.8, genu 25.0 +- 0.5; verified 04.12.2026"
+  },
+  "barbosa2015": {
+    "R2star": {
+      "GP": 50.0,
+      "CN": 31.5
+    },
+    "_cite": "barbosa2015",
+    "_note": "R2* [s^-1] at 3 T, Table 2, 30 healthy controls (64 +- 7 y), ROI on one slice: GP 50.0 +- 6.5, PUT 41.5 +- 6.4, CN 31.5 +- 5.9, THA 25.9 +- 4.6; verified 04.12.2026"
+  },
+  "vangelderen2016": {
+    "satMP_pct": 87,
+    "fastT1_ms": 83,
+    "minTI_ms": [
+      176,
+      299
+    ],
+    "_cite": "vangelderen2016",
+    "_note": "in vivo, 10 subjects, corpus callosum, 3 T, adiabatic hyperbolic-secant inversion (A5.1): bound-pool saturation S_MP(0) = 0.87 (Table 1); fast rate lambda1 = 12.11 s^-1, i.e. 1/lambda1 = 83 ms (Table 2); minimum TI for a stable apparent T1 176-299 ms at 3 T (Discussion); verified 04.12.2026"
+  },
+  "rioux2016": {
+    "shortT1_ms": 48,
+    "shortWeight_pct": 9,
+    "longT1_ms": 939,
+    "mp2rageUnder_ms": 90,
+    "boundRemain": [
+      0.16,
+      0.31
+    ],
+    "_cite": "rioux2016",
+    "_note": "biexponential inversion recovery in WM at 3 T (Abstract): short component T1 = 48 ms (9 %), long component T1 = 939 ms; MP2RAGE underestimates T1L by at least 90 ms at 3 T at all parameter settings tested; calculated remaining bound-pool magnetisation after one HSn pulse S_r = 0.16-0.31 (Discussion); verified 04.12.2026"
+  },
+  "yarnykh": {
+    "mpf_pct": {
+      "WM": 12.77,
+      "GM": 6.73
+    },
+    "_cite": "yarnykh2012,yarnykh2016",
+    "_note": "macromolecular proton fraction [%] in segmented WM and GM of eight healthy subjects at 3 T, Yarnykh 2016 Table 1 (acquired reference): WM 12.77 +- 0.41, GM 6.73 +- 0.15 (method: Yarnykh 2012, whose healthy values are higher: modes WM 13.5, GM 6.8). Verified 04.12.2026."
+  },
+  "sabati2013": {
+    "water": {
+      "WM": 0.698,
+      "GM": 0.801,
+      "CSF": 1.0
+    },
+    "_cite": "sabati2013",
+    "_note": "whole-brain water content relative to CSF (= 100 %), mean of eight subjects: WM 69.8 +- 2.4 %, GM 80.1 +- 2.1 % (Results, p. 1756); verified 04.12.2026"
+  },
+  "olsson2025": {
+    "HS": {
+      "a": 1.0435,
+      "b": -0.448
+    },
+    "TRFOCI": {
+      "a": 1.0214,
+      "b": -0.3987
+    },
+    "finv": {
+      "WM": 0.73,
+      "GM": 0.84
+    },
+    "field_T": 7,
+    "wmBias_pct": {
+      "fixed": -21,
+      "model": -4
+    },
+    "multiprot_WM_ms": [
+      1391,
+      1395,
+      1411
+    ],
+    "vendorOver_pct": 11,
+    "_cite": "olsson2025",
+    "_note": "7 T Philips, apparent inversion efficiency mapped with PS-MP4RAGE (validated against IR-EPI): f_inv = 1.0435 - 0.4480 s R1 (HS, 15 uT, 21 ms) and 1.0214 - 0.3987 s R1 (TR-FOCI, 13 uT, 13 ms), Sec. 3.1; WM ~0.73, GM ~0.84 (Abstract, Results); frontal WM T1 bias vs PS-MP4RAGE from ~-21 % (f_inv 0.96) to ~-4 % (model), Sec. 3.2.2; three protocols, one subject, WM medians 1391/1395/1411 ms (Sec. 3.2.3); Siemens 7 T with the Philips calibration overcompensated frontal WM by ~+11 % (Sec. 3.2.4); verified 04.12.2026"
+  },
+  "asslander2025": {
+    "wmT1_s": [
+      0.6,
+      1.1
+    ],
+    "_cite": "asslander2025",
+    "_note": "MRM 2025;94:293-301: literature WM T1 at 3 T 0.6-1.1 s (Abstract); verified 04.12.2026"
+  },
+  "reynolds2023": {
+    "aL": 1.784,
+    "T1L_s": 0.996,
+    "T1S_ms": 92,
+    "T1sat_s": 1.013,
+    "field_T": 3,
+    "_cite": "reynolds2023",
+    "_note": "in vivo human cerebral WM, 3 T Philips, one subject, adiabatic HS inversion (10 ms, 13.5 uT), Table 2: biexponential Mz = M0 (1 - aL exp(-TI/T1L) - aS exp(-TI/T1S)), aL = 1.784, T1L = 0.996 s, T1S = 92 ms, aS = 0.165; monoexponential T1 after adiabatic inversion 0.905 s; saturation recovery 1.013 s. Effective eta after the short component = aL - 1 = 0.78. Ex vivo NMR (not used): 22-24 % of the nonaqueous magnetisation remains along B0 after the adiabatic pulse; verified 04.12.2026"
+  }
+}

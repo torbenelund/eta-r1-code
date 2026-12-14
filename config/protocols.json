@@ -1,0 +1,24 @@
+{
+  "_comment": "Protocols of the paper (names as in the BIDS data set). ses-0: 0.9 mm, slab-selective excitation (Supporting Information only); ses-1: 0.9 mm; ses-2: 0.6 mm; both non-selective. Sequence parameters from the JSON sidecars; echo spacing as measured.",
+  "sessions": {"ses-0": {"resolution_mm": 0.9, "excitation": "slab-selective"},
+               "ses-1": {"resolution_mm": 0.9, "excitation": "non-selective"},
+               "ses-2": {"resolution_mm": 0.6, "excitation": "non-selective"}},
+  "protocols": [
+    {"name": "A900", "ses": "ses-1", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [1080, 2470], "FA_deg": [4, 2], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#6a3fb5"},
+    {"name": "B900", "ses": "ses-1", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [500, 1900],  "FA_deg": [3, 5], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#b8860b"},
+    {"name": "C900", "ses": "ses-1", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [370, 1650],  "FA_deg": [4, 7], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#c2185b"},
+    {"name": "D900", "ses": "ses-1", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [565, 2400],  "FA_deg": [8, 4], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#00897b"},
+    {"name": "E900", "ses": "ses-1", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [370, 3000],  "FA_deg": [6, 8], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#e65100"},
+    {"name": "C900Normal", "ses": "ses-1", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [370, 1650], "FA_deg": [4, 7], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#c2185b"},
+    {"name": "A600", "ses": "ses-2", "TR_s": 6, "ES_ms": 8.3,  "TI_ms": [1100, 4450], "FA_deg": [6, 3], "matrix": [384, 360, 256], "pf_slice": 0.75, "colour": "#6a3fb5"},
+    {"name": "B600", "ses": "ses-2", "TR_s": 6, "ES_ms": 8.3,  "TI_ms": [552, 4450],  "FA_deg": [6, 4], "matrix": [384, 360, 256], "pf_slice": 0.75, "colour": "#b8860b"},
+    {"name": "C600", "ses": "ses-2", "TR_s": 6, "ES_ms": 8.3,  "TI_ms": [552, 2190],  "FA_deg": [3, 5], "matrix": [384, 360, 256], "pf_slice": 0.75, "colour": "#c2185b"},
+    {"name": "C900", "ses": "ses-2", "TR_s": 5, "ES_ms": 7.26, "TI_ms": [370, 1650],  "FA_deg": [4, 7], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#444444"},
+    {"name": "A900", "ses": "ses-0", "TR_s": 5, "ES_ms": 7.18, "TI_ms": [1080, 2470], "FA_deg": [4, 2], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#6a3fb5"},
+    {"name": "B900", "ses": "ses-0", "TR_s": 5, "ES_ms": 7.18, "TI_ms": [500, 1900],  "FA_deg": [3, 5], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#b8860b"},
+    {"name": "C900", "ses": "ses-0", "TR_s": 5, "ES_ms": 7.18, "TI_ms": [366, 1650],  "FA_deg": [4, 7], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#c2185b"},
+    {"name": "D900", "ses": "ses-0", "TR_s": 5, "ES_ms": 7.18, "TI_ms": [565, 2400],  "FA_deg": [8, 4], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#00897b"},
+    {"name": "E900", "ses": "ses-0", "TR_s": 5, "ES_ms": 7.18, "TI_ms": [366, 3000],  "FA_deg": [6, 8], "matrix": [256, 240, 192], "pf_slice": 0.75, "colour": "#e65100"}
+  ],
+  "subjects": ["sub-01", "sub-02", "sub-03"]
+}

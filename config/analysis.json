@@ -1,0 +1,23 @@
+{
+  "_comment": "Method constants of the eta paper; the code reads them from here (er1.io.analysis_config). Rates in s^-1.",
+  "eta": 0.96,
+  "tissueThreshold": 0.9,
+  "csfStrictThreshold": 0.99,
+  "tissueRange": {"percentiles": [5, 10, 90, 95], "lower": 10, "upper": 90, "samplesPerSeries": 200000},
+  "brainThreshold": 0.5,
+  "b1Correction": {"coregSep": [8, 4, 2], "coregTol": [0.01, 0.01, 0.01, 0.001, 0.001, 0.001], "validThreshold": 0.99},
+  "segmentation": {"clip": [0, 3], "biasReg": 10, "biasFwhm": 150, "nGauss": [1, 1, 2, 3, 4, 2]},
+  "nlm": {"h": 0.15, "searchRadius": 2, "coreThreshold": 0.95},
+  "pdFit": {"sigmaMm": 10, "iterations": 6, "minB1": 0.4, "minR1": 0.02},
+  "etaHist": {"binWidth": 0.005, "range": [0, 2]},
+  "etaRegions": {"etaGrid": [0.7, 0.001, 1.0], "nMin": [300, 900], "sdMargin": 0.002},
+  "etaB1Bins": {"range": [0.7, 1.2], "width": 0.05, "nMin": 2000},
+  "readoutMT": {"range": [0.74, 1.22], "width": 0.04, "nMin": 3000},
+  "etaScan": {"kGrid": [0.85, 0.025, 1.15], "etaGrid": [0.7, 0.025, 1.0], "B1Grid": [0.3, 0.02, 1.8], "R1Range": [0.02, 5], "R1Step": 0.0005, "nSample": 30000, "seed": 3, "csfThreshold": 0.95, "csfMaxR1": 0.4, "protocols": {"ses_1": ["B900", "C900", "A900", "D900", "E900"], "ses_2": ["C600", "A600", "B600", "C900"]}},
+  "etaTissue": {"B1Grid": [0.4, 0.02, 1.6], "etaGrid": [0.7, 0.025, 1.0], "R1Range": [0.02, 5], "R1Step": 0.0005},
+  "etaSweep": {"etaGrid": [0.7, 0.02, 1.0], "B1Grid": [0.4, 0.02, 1.6], "R1Range": [0.02, 5], "R1Step": 0.0005, "subject": "sub-02", "protocols": {"ses_1": ["B900", "C900", "A900", "D900", "E900"], "ses_2": ["C600", "A600", "B600"]}, "repeats": {"ses_1": ["C900Normal"], "ses_2": ["C900"]}},
+  "etaVsB1": {"etaGrid": [0.7, 0.001, 1.1], "B1Grid": [0.4, 0.02, 1.6], "binEdges": [0.7, 0.008, 1.26], "R1Range": [0.02, 5], "R1Step": 0.0005, "nSample": 15000, "nMin": 500, "seed": 3, "smoothSD": 0.05, "tissues": ["GM", "WM", "CSF"], "nMinPer004": 10000, "protocols": ["B900", "C900", "A900", "D900", "E900"]},
+  "etaRegionScan": {"etaGrid": [0.7, 0.02, 1.0], "B1Grid": [0.4, 0.02, 1.6], "R1Range": [0.02, 5], "R1Step": 0.0005, "coregSep": [4, 2], "protocols": {"ses_1": ["C900", "B900", "A900", "D900", "E900"], "ses_2": ["C600", "A600", "B600", "C900"]}},
+  "etaMap": {"etaGrid": [0.7, 0.025, 1.0], "B1Grid": [0.4, 0.04, 1.6], "R1Range": [0.02, 5], "R1Step": 0.0005, "coregSep": [4, 2], "protocols": ["C900", "B900", "A900", "D900", "E900"]},
+  "slabProfile": {"kGrid": [0.5, 0.01, 1.25], "uEdges": [-0.5, 0.05, 0.5], "B1Grid": [0.3, 0.02, 1.8], "R1Range": [0.02, 5], "R1Step": 0.0005, "nSample": 15000, "nMin": 500, "seed": 4, "uLimit": 0.2, "protocols": ["B900", "C900", "A900", "D900", "E900"]}
+}
