@@ -517,8 +517,8 @@ series = {'ses-1', 'A900', '\prot{A}{900}'; 'ses-1', 'B900', '\prot{B}{900}'; 's
 rows = {};
 for i = 1:size(series, 1)
     if isempty(series{i, 2})
-        subjectAnchors = sidecarOf('ses-1', 'fmap', 'sub-01_ses-1_inv-1_TB1SRGE.json');
-        B1Values       = sidecarOf('ses-1', 'fmap', 'sub-01_ses-1_inv-2_TB1SRGE.json');
+        subjectAnchors = sidecarOf('ses-1', 'fmap', 'sub-01_ses-1_flip-1_inv-1_TB1SRGE.json');
+        B1Values       = sidecarOf('ses-1', 'fmap', 'sub-01_ses-1_flip-2_inv-2_TB1SRGE.json');
         flipSumSquared = '---';
         sweepSd        = '---';
     else
@@ -554,7 +554,7 @@ end
 er1.tex.write_table(fullfile(config.work, 'tables', 'tab_eta_protocols.tex'), rows, 'eta_keys');
 sidecar900     = mp2rageSidecar('ses-1', 'C900', 1);
 sidecar600     = mp2rageSidecar('ses-2', 'C600', 1);
-sidecarSa2rage = sidecarOf('ses-1', 'fmap', 'sub-01_ses-1_inv-1_TB1SRGE.json');
+sidecarSa2rage = sidecarOf('ses-1', 'fmap', 'sub-01_ses-1_flip-1_inv-1_TB1SRGE.json');
 put_key('acq/matrix/900', sprintf('%d \\times %d \\times %d', sidecar900.AcquisitionMatrix));
 put_key('acq/matrix/600', sprintf('%d \\times %d \\times %d', sidecar600.AcquisitionMatrix));
 put_key('acq/matrix/sa2rage', sprintf('%d \\times %d \\times %d', sidecarSa2rage.AcquisitionMatrix));

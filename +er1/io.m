@@ -222,12 +222,17 @@ classdef io
         end
         % --- complex images and sidecars of the data set (MP2RAGE in anat, Sa2RAGE in fmap) ---
         if startsWith(protocol.name, 'Sa2RAGE')
-            acquisition    = '';
+            % the main Sa2RAGE has no acq label, except in ses-2 (acq-post, after the MP2RAGE protocols);
+            % the earlier one of ses-2 is acq-pre; BIDS names with flip-1_inv-1 and flip-2_inv-2
+            folder      = fullfile(config.data, subject, protocol.ses, 'fmap');
+            acquisition = '';
             if endsWith(protocol.name, 'pre')
                 acquisition = '_acq-pre';
+            elseif isfile(fullfile(folder, sprintf('%s_%s_acq-post_flip-1_inv-1_TB1SRGE.json', subject, protocol.ses)))
+                acquisition = '_acq-post';
             end
-            folder = fullfile(config.data, subject, protocol.ses, 'fmap');
-            stem   = @(inversion) sprintf('%s_%s%s_inv-%d', subject, protocol.ses, acquisition, inversion);
+            stem   = @(inversion) sprintf('%s_%s%s_flip-%d_inv-%d', subject, protocol.ses, acquisition, inversion, ...
+                inversion);
             suffix = 'TB1SRGE';
         else
             folder = fullfile(config.data, subject, protocol.ses, 'anat');
