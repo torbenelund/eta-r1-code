@@ -16,7 +16,7 @@ from the public data set, with the R1 maps made by [atr-toolbox](https://github.
 * [atr-toolbox](https://github.com/torbenelund/atr-toolbox), the version in `requirements.json`.
 * About 55 GB of free disk space for `output/`: about 30 GB of results and resampled maps stay, and about 21 GB of
   unpacked copies of the derivatives (`output/tmp/`) are removed at the end (`'KeepTmp', true` keeps them).
-* The data set `ds-atr-mp2rage` from OpenNeuro ([ds009211](https://openneuro.org/datasets/ds009211), version 1.0.0, doi:[10.18112/openneuro.ds009211.v1.0.0](https://doi.org/10.18112/openneuro.ds009211.v1.0.0)), with its derivatives:
+* The data set `ds-atr-mp2rage` from OpenNeuro ([ds009211](https://openneuro.org/datasets/ds009211), version 1.0.1, doi:[10.18112/openneuro.ds009211.v1.0.1](https://doi.org/10.18112/openneuro.ds009211.v1.0.1)), with its derivatives:
   * `derivatives/atr-toolbox`: R1 maps, B1+ maps, tissue maps, NLM-filtered maps and FatNav motion estimates;
   * `derivatives/cat12`: the CAT12 results of the paper (segmentations, central surfaces, cortical samples and
     thickness), made with CAT12 version CAT26.0.rc3 (r3250).
