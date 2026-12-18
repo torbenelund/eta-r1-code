@@ -3,7 +3,14 @@
 ## 2.0.0
 
 The results are unchanged: every key, table, results file, derivative and figure is identical to version 1.0.1
-(checked bit for bit on ds009211 1.0.1).
+(checked bit for bit on ds009211 1.0.1), except for the new marks in Figures 2 and 6 (see New).
+
+### New
+
+* Figures 2 and 6 (`fig_curves.cross_protocol`): the mean over the protocols of the subject's CSF, GM and WM medians
+  is drawn in each histogram panel as a dotted line, with its value under the axis ("tissue mean" in the legend).
+  The tissue names sit in the upper right of their bands; the protocol keys are centred over the histograms and the
+  subject key over the median column.
 
 ### Changed
 

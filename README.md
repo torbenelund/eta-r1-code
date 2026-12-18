@@ -111,8 +111,9 @@ Each module is a class of static methods in the package `+er1`, called as `er1.<
 
 ## Citing
 
-Please cite the paper and the archived version of this repository (the version used in the paper:
-doi:[10.5281/zenodo.25209105](https://doi.org/10.5281/zenodo.25209105)). The R1 maps are made with atr-toolbox, and
+Please cite the paper and the archived version of this repository that you used (each version has its own DOI on
+Zenodo; all versions: doi:[10.5281/zenodo.25209104](https://doi.org/10.5281/zenodo.25209104)). The R1 maps are made
+with atr-toolbox, and
 the surfaces with CAT12; please cite them as given in their documentation.
 
 ## Acknowledgements
