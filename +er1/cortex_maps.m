@@ -79,6 +79,7 @@ classdef cortex_maps
         protocols     = er1.config.protocols(config, 'Session', options.Session);
         names         = options.Protocols;
         reference     = protocols(strcmp({protocols.name}, options.Reference));
+        % the five models: M0, MB, MBc (Sa2RAGE B1+, constant eta EtaConst), M0E (B1+ = 1, eta(R1)), ME
         models        = {'M0', 'MB', 'MBc', 'M0E', 'ME'};
         magnitudeFile = @(subject, protocol) er1.data.derivative(config, subject, protocol, 'mag', 'Suffix', 'inv2');
         r1file        = @(subject, protocol, model) model_file(config, subject, protocol, model);
@@ -112,18 +113,18 @@ classdef cortex_maps
                 R1Volume.pinfo = [1; 0; 0];
                 spm_write_vol(R1Volume, R1Map);
                 % CAT12 segmentation with surfaces; native tissue maps, no warps
-                catJob             = struct();
-                catJob.data        = {[cat12Input ',1']};
-                catJob.nproc       = 0;
-                catJob.opts.tpm    = {fullfile(spm('dir'), 'tpm', 'TPM.nii')};
-                catJob.opts.affreg = 'mni';
+                catJob                      = struct();
+                catJob.data                 = {[cat12Input ',1']};
+                catJob.nproc                = 0;                                    % no parallel CAT12 processes
+                catJob.opts.tpm             = {fullfile(spm('dir'), 'tpm', 'TPM.nii')};
+                catJob.opts.affreg          = 'mni';
                 catJob.output.surface       = 1;
                 catJob.output.ROImenu.noROI = struct([]);
                 catJob.output.GM.native     = 1;
                 catJob.output.WM.native     = 1;
                 catJob.output.CSF.native    = 1;
                 catJob.output.warps         = [0 0];
-                matlabbatch            = {};
+                matlabbatch                 = {};
                 matlabbatch{1}.spm.tools.cat.estwrite = catJob;
                 spm_jobman('run', matlabbatch);
                 fprintf('%s: CAT12 done (%.0f min)\n', subject{1}, toc(started) / 60);
@@ -133,6 +134,7 @@ classdef cortex_maps
             referenceVolume = spm_vol(magnitudeFile(subject{1}, reference));
             for protocolName = names
                 protocol = protocols(strcmp({protocols.name}, protocolName{1}));
+                % the models whose resliced map is missing (all with Overwrite)
                 output   = @(model) fullfile(volumeFolder, sprintf('R1_%s_%s.nii', protocolName{1}, model));
                 need     = models(~cellfun(@(model) isfile(output(model)), models) | options.Overwrite);
                 if isempty(need)
@@ -143,10 +145,9 @@ classdef cortex_maps
                     transform = eye(4);
                 else
                     protocolVolume = spm_vol(magnitudeFile(subject{1}, protocol));
-                    x              = spm_coreg(referenceVolume, protocolVolume, struct('cost_fun', 'nmi', 'sep', ...
-                        parameters.etaMap.coregSep, ...
-                        'tol', parameters.b1Correction.coregTol));
-                    transform = spm_matrix(x(:)');
+                    x              = spm_coreg(referenceVolume, protocolVolume, struct('cost_fun', 'nmi', ...
+                        'sep', parameters.etaMap.coregSep, 'tol', parameters.b1Correction.coregTol));
+                    transform      = spm_matrix(x(:)');
                     fprintf('%s %s -> %s: translation %s mm\n', subject{1}, protocolName{1}, reference.name, ...
                         mat2str(x(1:3), 3));
                 end
@@ -154,20 +155,22 @@ classdef cortex_maps
                 for model = need
                     if strcmp(model{1}, 'MBc')
                         protocolVolume = spm_vol(r1file(subject{1}, protocol, 'MB'));     % same grid
-                        R1Map  = er1.model.constant_eta_r1(config, subject{1}, protocol, options.EtaConst);
+                        R1Map          = er1.model.constant_eta_r1(config, subject{1}, protocol, options.EtaConst);
                     else
                         protocolVolume = spm_vol(r1file(subject{1}, protocol, model{1}));
                         R1Map          = spm_read_vols(protocolVolume);
                     end
-                    % trilinear sampling in the reference grid
+                    % trilinear sampling in the reference grid:
+                    % reference voxel -> world -> protocol world (rigid transform) -> protocol voxel
                     [iVoxel, jVoxel, kVoxel] = ndgrid(1:referenceVolume.dim(1), 1:referenceVolume.dim(2), ...
                         1:referenceVolume.dim(3));
-                    coordinates            = (protocolVolume.mat \ transform * referenceVolume.mat) ...
+                    coordinates             = (protocolVolume.mat \ transform * referenceVolume.mat) ...
                         * [iVoxel(:)'; jVoxel(:)'; kVoxel(:)'; ones(1, numel(iVoxel))];
                     clear iVoxel jVoxel kVoxel
                     R1Map(~isfinite(R1Map)) = 0;
                     R1Resampled             = reshape(spm_sample_vol(R1Map, coordinates(1, :), coordinates(2, :), ...
                         coordinates(3, :), 1), referenceVolume.dim);
+                    % float32, unscaled
                     outputVolume         = referenceVolume;
                     outputVolume.fname   = output(model{1});
                     outputVolume.dt      = [spm_type('float32') 0];
@@ -185,16 +188,16 @@ classdef cortex_maps
                     tags{end + 1} = sprintf('R1EqVol050_%s_%s', protocolName{1}, model{1}); %#ok<AGROW>
                 end
             end
+            % final files: smoothed (s<FWHM>), on the average mesh, curvature-corrected (curvcor)
             finals = cellfun(@(tag) fullfile(surfaceFolder, sprintf('s%g.mesh.curvcor.%s.gii', options.FWHM, tag)), ...
-                tags, ...
-                'UniformOutput', false);
-            todo = find(~cellfun(@isfile, finals) | options.Overwrite | options.Resample);
+                tags, 'UniformOutput', false);
+            todo   = find(~cellfun(@isfile, finals) | options.Overwrite | options.Resample);
             %% 3. curvature of the equi-volume mid-GM layer (only when samples are to be made)
             if ~isempty(todo)
                 % mean curvature of the equi-volume mid-GM layer per hemisphere, on the subject's mesh
+                % (CAT_Central2Pial makes the layer, CAT_DumpCurv its mean curvature); cnat: native-mesh curvature
                 cnat = cellfun(@(hemisphere) fullfile(cat12Folder, sprintf('%s.curvaturelayerEqVol050.%s', ...
-                    hemisphere, base)), {'lh', 'rh'}, ...
-                    'UniformOutput', false);
+                    hemisphere, base)), {'lh', 'rh'}, 'UniformOutput', false);
                 if ~all(cellfun(@isfile, cnat)) || options.Overwrite
                     for hemisphere = {'lh', 'rh'}
                         centralFile   = fullfile(cat12Folder, sprintf('%s.central.%s.gii', hemisphere{1}, base));
@@ -203,8 +206,7 @@ classdef cortex_maps
                         curvatureFile = fullfile(cat12Folder, sprintf('%s.curvaturelayerEqVol050.%s', ...
                             hemisphere{1}, base));
                         cat_system(sprintf('CAT_Central2Pial -equivolume -weight 1 "%s" "%s" "%s" 0', centralFile, ...
-                            pbtFile, ...
-                            layer), 2);
+                            pbtFile, layer), 2);
                         cat_system(sprintf('CAT_DumpCurv "%s" "%s" 0 1', layer, curvatureFile), 2);
                     end
                 end
@@ -212,6 +214,7 @@ classdef cortex_maps
             %% 4. sample all maps at the equi-volume mid-GM depth (one vol2surf batch, one resampling call for all)
             if ~isempty(todo)
                 % vol2surf: median of the maps at the equi-volume mid-GM depth
+                % (startpoint = endpoint = 0: the single equi-volume depth halfway through GM)
                 vol2surfJob          = struct();
                 vol2surfJob.data_vol = cellfun(@(tag) ...
                     fullfile(volumeFolder, [strrep(tag, 'R1EqVol050_', 'R1_') '.nii']), tags(todo), ...
@@ -224,35 +227,40 @@ classdef cortex_maps
                     struct('class', 'GM', 'startpoint', 0, 'steps', 1, 'endpoint', 0);
                 matlabbatch = {};
                 matlabbatch{1}.spm.tools.cat.stools.vol2surf = vol2surfJob;
+                % vol2surf writes one file per map and hemisphere; it returns the left ones, the right ones are named
+                % alike with 'rh'
                 jobOutput  = spm_jobman('run', matlabbatch);
                 leftInputs = jobOutput{1}.lh(:);
                 % curvature regression: unsmoothed R1 against the unsmoothed curvature on the subject's mesh (both
                 % hemispheres), before resampling
                 curvatureNative = [read_tex(cnat{1}); read_tex(cnat{2})];
                 for i = 1:numel(leftInputs)
-                    rightInput   = fullfile(fileparts(leftInputs{i}), ['rh' extractAfter(spm_file(leftInputs{i}, ...
+                    rightInput     = fullfile(fileparts(leftInputs{i}), ['rh' extractAfter(spm_file(leftInputs{i}, ...
                         'filename'), 2)]);
+                    % R1 of both hemispheres stacked (left first), as the curvature
                     hemisphereR1   = {read_tex(leftInputs{i}), read_tex(rightInput)};
                     surfaceR1      = [hemisphereR1{1}; hemisphereR1{2}];
                     isValid        = isfinite(surfaceR1) & isfinite(curvatureNative) & surfaceR1 > 0;
                     curvatureTerms = curvatureNative(isValid) .^ (1:options.CurvOrder);
-                    % centred: the mean R1 is kept
-                    curvatureTerms     = curvatureTerms - mean(curvatureTerms, 1);
-                    beta               = [curvatureTerms, ones(nnz(isValid), 1)] \ surfaceR1(isValid);
-                    surfaceR1(isValid) = surfaceR1(isValid) - curvatureTerms * beta(1:options.CurvOrder);
+                    % least squares R1 = sum_k beta_k curvature^k + constant, with the powers of the curvature centred,
+                    % so that removing them keeps the mean R1
+                    curvatureTerms      = curvatureTerms - mean(curvatureTerms, 1);
+                    beta                = [curvatureTerms, ones(nnz(isValid), 1)] \ surfaceR1(isValid);
+                    surfaceR1(isValid)  = surfaceR1(isValid) - curvatureTerms * beta(1:options.CurvOrder);
                     surfaceR1(~isValid) = NaN;
+                    % written back per hemisphere as EqVol050cc (curvature-corrected)
                     output              = {leftInputs{i}, rightInput};
                     for hemisphere = 1:2
                         output{hemisphere} = strrep(output{hemisphere}, '.EqVol050_', '.EqVol050cc_');
-                        cat_io_FreeSurfer('write_surf_data', output{hemisphere}, ...
-                            surfaceR1((hemisphere - 1) * numel(hemisphereR1{1}) + (1:numel(hemisphereR1{hemisphere}))));
+                        hemisphereVertices = (hemisphere - 1) * numel(hemisphereR1{1}) ...
+                            + (1:numel(hemisphereR1{hemisphere}));
+                        cat_io_FreeSurfer('write_surf_data', output{hemisphere}, surfaceR1(hemisphereVertices));
                     end
                     leftInputs{i} = output{1};
                 end
                 % resample to the 164k average mesh and smooth FWHM mm on the surface
                 job = struct('data_surf', {leftInputs}, 'fwhm_surf', options.FWHM, 'verb', 0, 'mesh32k', 0, ...
-                    'merge_hemi', 1, ...
-                    'nproc', 0, 'lazy', 0);
+                    'merge_hemi', 1, 'nproc', 0, 'lazy', 0);
                 resampled = cat_surf_resamp(job);
                 % save the samples (NaN where not valid)
                 for i = 1:numel(todo)
@@ -325,7 +333,7 @@ classdef cortex_maps
             probabilityVolume = spm_vol(probabilityFile(1));
             mask              = spm_read_vols(probabilityVolume) + spm_read_vols(spm_vol(probabilityFile(2))) ...
                 + spm_read_vols(spm_vol(probabilityFile(3))) > 0.5;
-            fwhmVoxels   = options.FWHM ./ sqrt(sum(probabilityVolume.mat(1:3, 1:3) .^ 2));      % FWHM in voxels
+            fwhmVoxels        = options.FWHM ./ sqrt(sum(probabilityVolume.mat(1:3, 1:3) .^ 2)); % FWHM in voxels
 
             % per model: the maps of all protocols, normalised smoothing within the covered mask, SD over protocols
             for model = models
@@ -333,18 +341,19 @@ classdef cortex_maps
                 if isfile(output) && ~options.Overwrite
                     continue
                 end
+                % the resliced maps of all protocols; they must be in the grid of the tissue maps
                 R1Maps = zeros([probabilityVolume.dim numel(protocolNames)]);
                 for k = 1:numel(protocolNames)
                     R1Volume = spm_vol(fullfile(volumeFolder, sprintf('R1_%s_%s.nii', protocolNames{k}, model{1})));
-                    assert(isequal(R1Volume.dim, ...
-                        probabilityVolume.dim) && max(abs(R1Volume.mat(:) - probabilityVolume.mat(:))) < 1e-4, ...
-                        'grid mismatch: %s', ...
-                        R1Volume.fname);
+                    assert(isequal(R1Volume.dim, probabilityVolume.dim) ...
+                        && max(abs(R1Volume.mat(:) - probabilityVolume.mat(:))) < 1e-4, ...
+                        'grid mismatch: %s', R1Volume.fname);
                     R1Maps(:, :, :, k) = spm_read_vols(R1Volume);
                 end
                 cover = mask & all(isfinite(R1Maps) & R1Maps > 0, 4);         % brain covered by every protocol
+                % normalised smoothing: smooth(R1 .* cover) ./ smooth(cover)
                 R1Maps(~repmat(cover, [1 1 1 numel(protocolNames)])) = 0;
-                coverSmooth    = smooth_3d(double(cover), fwhmVoxels);
+                coverSmooth = smooth_3d(double(cover), fwhmVoxels);
                 for k = 1:numel(protocolNames)
                     R1Maps(:, :, :, k) = smooth_3d(R1Maps(:, :, :, k), fwhmVoxels) ./ coverSmooth;
                 end
@@ -354,11 +363,9 @@ classdef cortex_maps
                         nnz(mask & ~cover));
                 end
                 write(probabilityVolume, output, sdVolume, cover, sprintf('SD of R1 over %s, %s, FWHM %g mm', ...
-                    strjoin(protocolNames, ' '), model{1}, ...
-                    options.FWHM));
+                    strjoin(protocolNames, ' '), model{1}, options.FWHM));
                 fprintf('%s %s %s FWHM %g: median SD in brain %.4f\n', subject{1}, options.Set, model{1}, ...
-                    options.FWHM, ...
-                    median(sdVolume(cover)));
+                    options.FWHM, median(sdVolume(cover)));
             end
         end
         end
@@ -451,25 +458,26 @@ classdef cortex_maps
                     R1Volume.descrip = sprintf('R1 %s eta %g', options.Series, eta);
                     spm_write_vol(R1Volume, R1Map);
                     % CAT12 segmentation with surfaces, as in cortical_surfaces
-                    catJob             = struct();
-                    catJob.data        = {[cat12Input ',1']};
-                    catJob.nproc       = 0;
-                    catJob.opts.tpm    = {fullfile(spm('dir'), 'tpm', 'TPM.nii')};
-                    catJob.opts.affreg = 'mni';
+                    catJob                      = struct();
+                    catJob.data                 = {[cat12Input ',1']};
+                    catJob.nproc                = 0;
+                    catJob.opts.tpm             = {fullfile(spm('dir'), 'tpm', 'TPM.nii')};
+                    catJob.opts.affreg          = 'mni';
                     catJob.output.surface       = 1;
                     catJob.output.ROImenu.noROI = struct([]);
                     catJob.output.GM.native     = 1;
                     catJob.output.WM.native     = 1;
                     catJob.output.CSF.native    = 1;
                     catJob.output.warps         = [0 0];
-                    matlabbatch            = {};
+                    matlabbatch                 = {};
                     matlabbatch{1}.spm.tools.cat.estwrite = catJob;
                     spm_jobman('run', matlabbatch);
                     cat12Folder = cat12_report_folder(config, name);
                 end
                 %% thickness on the average mesh
-                job = struct('data_surf', {{fullfile(cat12Folder, sprintf('lh.thickness.%s', name))}}, 'fwhm_surf', ...
-                    options.FWHM, 'verb', 0, 'mesh32k', 0, 'merge_hemi', 1, 'nproc', 0, 'lazy', 0);
+                % (given the left hemisphere, cat_surf_resamp also takes the right one and merges them)
+                job = struct('data_surf', {{fullfile(cat12Folder, sprintf('lh.thickness.%s', name))}}, ...
+                    'fwhm_surf', options.FWHM, 'verb', 0, 'mesh32k', 0, 'merge_hemi', 1, 'nproc', 0, 'lazy', 0);
                 resampled = cat_surf_resamp(job);
                 save(gifti(struct('cdata', single(read_gifti_data(resampled.sample.Psdata{1})))), thick);
                 delete(resampled.sample.Psdata{1}, strrep(resampled.sample.Psdata{1}, '.gii', '.dat'));
@@ -488,8 +496,8 @@ end
 % --- local functions ---
 
 function data = read_gifti_data(file)
-% data of a resampled CAT12 GIFTI (its external .dat file is named relative to the GIFTI's folder)
-% gifti may read external data files relative to the current folder
+% Data of a resampled CAT12 GIFTI. Its external .dat file is named relative to the GIFTI's folder, and gifti reads it
+% relative to the current folder, so the function works in that folder (restored on exit).
 here    = cd(fileparts(file));
 restore = onCleanup(@() cd(here));
 surface = gifti(file);
@@ -497,13 +505,13 @@ data    = double(surface.cdata(:));
 end
 
 function values = read_tex(file)
-% values of a CAT12 native-mesh texture
+% Values of a CAT12 native-mesh texture, as a column.
 values = double(cat_io_FreeSurfer('read_surf_data', file));
 values = values(:);
 end
 
 function folder = cat12_folder(config, base)
-% folder of the CAT12 surfaces named base ('' if CAT12 has not run)
+% Folder of the CAT12 surfaces named base ('' if CAT12 has not run).
 matches = dir(fullfile(config.work, 'cat12', '**', sprintf('lh.central.%s.gii', base)));
 folder  = '';
 if ~isempty(matches)
@@ -512,7 +520,7 @@ end
 end
 
 function file = model_file(config, subject, protocol, model)
-% R1 map of one series for model M0, MB, M0E or ME
+% R1 map of one series for model M0, MB, M0E or ME (desc of the atr-toolbox derivative).
 switch model
     case 'M0'
         file = er1.data.derivative(config, subject, protocol, 'ATR1D');
@@ -525,12 +533,14 @@ switch model
 end
 end
 
-function y = smooth_3d(x, fwhmVoxels)
-y = zeros(size(x));
-spm_smooth(x, y, fwhmVoxels);
+function smoothed = smooth_3d(volume, fwhmVoxels)
+% Gaussian smoothing of a volume (SPM), FWHM in voxels.
+smoothed = zeros(size(volume));
+spm_smooth(volume, smoothed, fwhmVoxels);
 end
 
 function write(templateVolume, fileName, Y, mask, descrip)
+% Writes Y (NaN outside the mask) as float32 in the grid of templateVolume.
 Y(~mask)             = NaN;
 outputVolume         = templateVolume;
 outputVolume.fname   = fileName;
@@ -541,6 +551,7 @@ spm_write_vol(outputVolume, Y);
 end
 
 function name = run_name(subject, eta)
+% Name of the CAT12 run of one subject and eta: R1_<sub>_eta<100 eta>, or R1_<sub>_etaR1 for the ME map (eta NaN).
 if isnan(eta)
     name = sprintf('R1_%s_etaR1', subject);
 else
@@ -556,21 +567,23 @@ if isempty(cat12Folder) || ~isfile(thick)
     return
 end
 % CAT12 report: mean thickness, tissue volumes and TIV; median thickness on the cortex mask of the mesh
-x        = cat_io_xml(fullfile(cat12Folder, sprintf('cat_%s.xml', name)));
-measures = x.subjectmeasures;
+report   = cat_io_xml(fullfile(cat12Folder, sprintf('cat_%s.xml', name)));
+measures = report.subjectmeasures;
 % cell when read from CAT's .mat cache, array from the xml
 thickness = measures.dist_thickness;
 if iscell(thickness)
     thickness = thickness{1};
 end
-tdir            = fullfile(config.spm, 'toolbox', 'CAT', 'templates_surfaces');
-cortex          = [read_mask(fullfile(tdir, 'lh.mask')); read_mask(fullfile(tdir, 'rh.mask'))];
+% cortex mask of the 164k average mesh (CAT12 templates), both hemispheres
+templateFolder  = fullfile(config.spm, 'toolbox', 'CAT', 'templates_surfaces');
+cortex          = [read_mask(fullfile(templateFolder, 'lh.mask')); read_mask(fullfile(templateFolder, 'rh.mask'))];
 thicknessValues = double(gifti(thick).cdata);
 thicknessValues = thicknessValues(1:numel(cortex));
+% one entry per run; vol_abs_CGW holds the absolute CSF, GM and WM volumes
 entry           = struct('eta', eta, 'thicknessMean', thickness(1), 'thicknessSD', thickness(2), ...
-    'thicknessMedianMesh', median(thicknessValues(cortex & isfinite(thicknessValues))), 'volCSF', ...
-    measures.vol_abs_CGW(1), ...
-    'volGM', measures.vol_abs_CGW(2), 'volWM', measures.vol_abs_CGW(3), 'TIV', measures.vol_TIV);
+    'thicknessMedianMesh', median(thicknessValues(cortex & isfinite(thicknessValues))), ...
+    'volCSF', measures.vol_abs_CGW(1), 'volGM', measures.vol_abs_CGW(2), 'volWM', measures.vol_abs_CGW(3), ...
+    'TIV', measures.vol_TIV);
 field = matlab.lang.makeValidName(subject);
 if isfield(result, field)
     result.(field)(end + 1) = entry;
@@ -580,6 +593,7 @@ end
 end
 
 function mask = read_mask(file)
+% Logical mask of a CAT12 surface mask file (FreeSurfer format, or a text file as fallback).
 try
     mask = cat_io_FreeSurfer('read_surf_data', file);
 catch
@@ -589,7 +603,7 @@ mask = mask(:) > 0.5;
 end
 
 function folder = cat12_report_folder(config, base)
-% folder of the CAT12 run named base, found by its report ('' if CAT12 has not run)
+% Folder of the CAT12 run named base, found by its report ('' if CAT12 has not run).
 matches = dir(fullfile(config.work, 'cat12', '**', sprintf('cat_%s.xml', base)));
 folder  = '';
 if ~isempty(matches)

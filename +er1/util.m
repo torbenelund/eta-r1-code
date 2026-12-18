@@ -209,11 +209,11 @@ classdef util
         end
         end
 
-        function [B1Smooth, etaSmooth, x, y, binWeight] = eta_vs_b1_smooth(vsB1Results, iSubject, iTissue, ...
-            vsB1Parameters)
+        function [B1Smooth, etaSmooth, B1Bins, etaBins, binWeight] = eta_vs_b1_smooth(vsB1Results, iSubject, ...
+            iTissue, vsB1Parameters)
         %ETA_VS_B1_SMOOTH Smoothed best common eta against B1+ for one subject and tissue (Figure 3a and its keys).
-        %   [B1Smooth, etaSmooth, x, y, binWeight] = er1.util.eta_vs_b1_smooth(vsB1Results, iSubject, iTissue,
-        %       vsB1Parameters)
+        %   [B1Smooth, etaSmooth, B1Bins, etaBins, binWeight] = er1.util.eta_vs_b1_smooth(vsB1Results, iSubject,
+        %       iTissue, vsB1Parameters)
         %
         %   Bins enter when every protocol has at least nMinPer004 voxels per 0.04 of B1+ (scaled with the bin width).
         %   The curve is a Gaussian-weighted mean over the bin centres (SD smoothSD in B1+), each bin weighted by its
@@ -228,12 +228,10 @@ classdef util
         %   Outputs
         %     B1Smooth         1 x 200, B1+ of the curve, spanning the used bins (empty without used bins)
         %     etaSmooth        1 x 200, the smoothed eta; NaN farther than smoothSD from every used bin (gaps)
-        %     x, y             the used bin centres and their best eta
+        %     B1Bins, etaBins  the used bin centres and their best eta
         %     binWeight        their weights (voxel count of the smallest protocol)
         %
         %   See also er1.eta_checks.eta_vs_b1, fig_curves.b1_pulse, er1.numbers.eta_keys.
-
-        % --- voxels per bin (smallest protocol) and best eta; bins with enough voxels in every protocol ---
 
         arguments
             vsB1Results (1, 1) struct
@@ -241,25 +239,27 @@ classdef util
             iTissue (1, 1) double {mustBeInteger, mustBePositive}
             vsB1Parameters (1, 1) struct
         end
+
+        % --- voxels per bin (smallest protocol) and best eta; bins with enough voxels in every protocol ---
         voxelCounts = squeeze(min(vsB1Results.cnt(iSubject, :, iTissue, :), [], 2))';
         etaBest     = squeeze(vsB1Results.best(iSubject, iTissue, :))';
         isUsed      = voxelCounts >= vsB1Parameters.nMinPer004 * (vsB1Results.edges(2) - vsB1Results.edges(1)) ...
             / 0.04 & isfinite(etaBest);
-        x           = vsB1Results.centres(isUsed);
-        y           = etaBest(isUsed);
+        B1Bins      = vsB1Results.centres(isUsed);
+        etaBins     = etaBest(isUsed);
         binWeight   = voxelCounts(isUsed);
-        if isempty(x)
+        if isempty(B1Bins)
             [B1Smooth, etaSmooth] = deal(zeros(1, 0));
             return
         end
 
         % --- Gaussian kernel in B1+, each bin weighted by its voxel count ---
-        B1Smooth      = linspace(min(x), max(x), 200);
-        kernelWeights = exp(-0.5 * ((B1Smooth(:) - x(:)') / vsB1Parameters.smoothSD) .^ 2) .* binWeight(:)';
-        etaSmooth     = ((kernelWeights * y(:)) ./ sum(kernelWeights, 2))';
+        B1Smooth      = linspace(min(B1Bins), max(B1Bins), 200);
+        kernelWeights = exp(-0.5 * ((B1Smooth(:) - B1Bins(:)') / vsB1Parameters.smoothSD) .^ 2) .* binWeight(:)';
+        etaSmooth     = ((kernelWeights * etaBins(:)) ./ sum(kernelWeights, 2))';
 
         % --- no curve across gaps without bins ---
-        etaSmooth(min(abs(B1Smooth(:) - x(:)'), [], 2)' > vsB1Parameters.smoothSD) = NaN;
+        etaSmooth(min(abs(B1Smooth(:) - B1Bins(:)'), [], 2)' > vsB1Parameters.smoothSD) = NaN;
         end
 
     end

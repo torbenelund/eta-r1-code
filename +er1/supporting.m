@@ -72,9 +72,8 @@ classdef supporting
         result = struct('subject', options.Subject);
         % slopes dR1/deta of the GM and WM medians per protocol (er1.eta_checks.eta_sweep, one subject)
         for session = {'ses-1', 'ses-2'}
-            sweep = readtable(er1.data.result_file(config, sprintf('atr_eta_sweep_%s_%s.csv', session{1}, ...
-                options.Subject)), ...
-                'TextType', 'string', 'Delimiter', ',', 'VariableNamingRule', 'preserve');
+            sweep       = readtable(er1.data.result_file(config, sprintf('atr_eta_sweep_%s_%s.csv', session{1}, ...
+                options.Subject)), 'TextType', 'string', 'Delimiter', ',', 'VariableNamingRule', 'preserve');
             sweep       = sweep(:, {'protocol', 'eta', 'gm_median', 'wm_median'});
             protocols   = er1.config.protocols(config, 'Session', session{1});
             sensitivity = struct();
@@ -83,10 +82,11 @@ classdef supporting
                 if isempty(rows)
                     continue
                 end
+                % straight line median = slope * eta + intercept; polyfit returns [slope intercept]
                 lineGm = polyfit(rows.eta, rows.gm_median, 1);
                 lineWm = polyfit(rows.eta, rows.wm_median, 1);
-                sensitivity.(protocol.name) = struct('GM', lineGm(1), 'WM', lineWm(1), 'eta', ...
-                    [min(rows.eta) max(rows.eta)]);
+                sensitivity.(protocol.name) = struct('GM', lineGm(1), 'WM', lineWm(1), ...
+                    'eta', [min(rows.eta) max(rows.eta)]);
             end
             result.(strrep(session{1}, '-', '')) = sensitivity;
         end
@@ -148,13 +148,17 @@ classdef supporting
         parameters    = er1.config.analysis(config);
         binParameters = parameters.etaB1Bins;
         edges         = er1.util.grid([binParameters.range(1), binParameters.width, binParameters.range(2)]);
-        centres  = 0.5 * (edges(1:end - 1) + edges(2:end));
-        nBins    = numel(centres);
-        subjects = {'sub-01', 'sub-02', 'sub-03'};
-        sessions = {'ses-1', {'B900', 'C900', 'A900', 'D900', 'E900'}; 'ses-2', {'C600', 'A600', 'B600', 'C900'}};
-        models   = struct('name', {'M0', 'MB', 'ME'}, 'desc', {'ATR1D', 'ATR1DB1c', 'ATR1DEtaR1'});
-        tissues  = {'GM', 'WM'};
-        medians  = struct();
+        centres       = 0.5 * (edges(1:end - 1) + edges(2:end));
+        nBins         = numel(centres);
+        subjects      = {'sub-01', 'sub-02', 'sub-03'};
+        % session and its series (the reference series first)
+        sessions      = {
+            'ses-1', {'B900', 'C900', 'A900', 'D900', 'E900'}
+            'ses-2', {'C600', 'A600', 'B600', 'C900'}};
+        models        = struct('name', {'M0', 'MB', 'ME'}, 'desc', {'ATR1D', 'ATR1DB1c', 'ATR1DEtaR1'});
+        tissues       = {'GM', 'WM'};
+        % medians.<subject>.<session>.<protocol>.<tissue>: voxel counts n and the median of each model per bin
+        medians       = struct();
         % medians of R1 per B1+ bin, tissue and model in each series (own segmentation, bins with >= nMin voxels)
         for subject = subjects
             subjectField = matlab.lang.makeValidName(subject{1});
@@ -164,9 +168,9 @@ classdef supporting
                     protocol      = protocols(strcmp({protocols.name}, name{1}));
                     gmProbability = er1.data.read(er1.data.tissue_file(config, subject{1}, protocol, 1));
                     wmProbability = er1.data.read(er1.data.tissue_file(config, subject{1}, protocol, 2));
-                    B1   = er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                    B1            = er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                         'B1inMP2RAGE', 'Suffix', 'B1map'));
-                    maps = struct();
+                    maps          = struct();
                     for model = models
                         maps.(model.name) = er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                             model.desc));
@@ -185,8 +189,8 @@ classdef supporting
                             end
                             entry.(model.name) = binMedians;
                         end
-                        medians.(subjectField).(strrep(sessions{iSession, 1}, '-', ...
-                            '')).(name{1}).(tissues{iTissue}) = entry;
+                        sessionField = strrep(sessions{iSession, 1}, '-', '');
+                        medians.(subjectField).(sessionField).(name{1}).(tissues{iTissue}) = entry;
                     end
                     fprintf('%s %s %s done\n', subject{1}, sessions{iSession, 1}, name{1});
                 end
@@ -200,13 +204,15 @@ classdef supporting
                 sessionMedians = medians.(subjectField).(strrep(sessions{iSession, 1}, '-', ''));
                 for tissue = tissues
                     for model = {models.name}
+                        % binMedians(protocol, bin); only bins with a median in every protocol are kept
                         medianOf     = @(protocolName) sessionMedians.(protocolName).(tissue{1}).(model{1});
                         binMedians   = cell2mat(cellfun(medianOf, sessions{iSession, 2}', 'UniformOutput', false));
                         valid        = all(isfinite(binMedians), 1);
                         binResiduals = binMedians - mean(binMedians, 1, 'omitnan');
+                        sessionField = strrep(sessions{iSession, 1}, '-', '');
                         for k = 1:numel(sessions{iSession, 2})
-                            residuals.(subjectField).(strrep(sessions{iSession, 1}, '-', '')).(sessions{iSession, ...
-                                2}{k}).(tissue{1}).(model{1}) = ...
+                            protocolName = sessions{iSession, 2}{k};
+                            residuals.(subjectField).(sessionField).(protocolName).(tissue{1}).(model{1}) = ...
                                 struct('B1', centres(valid), 'res', binResiduals(k, valid));
                         end
                     end
@@ -274,14 +280,15 @@ classdef supporting
             B1Pre      = spm_read_vols(spm_vol(file(subject{1}, pre, 'UNI', 'B1map')));
             headPre    = spm_read_vols(spm_vol(file(subject{1}, pre, 'head', 'mask'))) > 0.5;
             x          = spm_coreg(preVolume, mainVolume, struct('cost_fun', 'nmi', 'sep', parameters.coregSep, ...
-                'tol', ...
-                parameters.coregTol));
+                'tol', parameters.coregTol));
+            % voxel of the earlier map -> world -> main world (rigid transform x) -> voxel of the main map
             toMain      = mainVolume.mat \ spm_matrix(x(:)') * preVolume.mat;
             [i, j, k]   = ndgrid(1:preVolume.dim(1), 1:preVolume.dim(2), 1:preVolume.dim(3));
             coordinates = toMain * [i(:) j(:) k(:) ones(numel(i), 1)]';
             clear i j k
-            sample   = @(fileName) reshape(spm_sample_vol(spm_vol(fileName), coordinates(1, :), coordinates(2, :), ...
-                coordinates(3, :), 1), preVolume.dim);
+            % trilinear sample of an image of the main series at every voxel of the earlier grid
+            sample         = @(fileName) reshape(spm_sample_vol(spm_vol(fileName), ...
+                coordinates(1, :), coordinates(2, :), coordinates(3, :), 1), preVolume.dim);
             B1Main         = sample(file(subject{1}, main, 'UNI', 'B1map'));
             headMain       = sample(file(subject{1}, main, 'head', 'mask')) > parameters.validThreshold;
             coregistration = compare(B1Pre, B1Main, headPre & headMain, minB1);
@@ -291,16 +298,15 @@ classdef supporting
             headRaw = spm_read_vols(spm_vol(file(subject{1}, main, 'head', 'mask'))) > 0.5;
             raw     = compare(B1Pre, spm_read_vols(spm_vol(file(subject{1}, main, 'UNI', 'B1map'))), ...
                 headPre & headRaw, minB1);
-            key     = matlab.lang.makeValidName(subject{1});
+            key          = matlab.lang.makeValidName(subject{1});
             result.(key) = struct('coregistered', coregistration, 'voxelwise', raw);
             summaryText(end + 1) = sprintf(['%s %s: main/earlier median %.4f, IQR [%.4f %.4f], corr %.4f, ' ...
                 'robust SD of the difference %.4f; median B1+ earlier %.4f, main %.4f ' ...
                 '(coregistration: %.2f %.2f %.2f mm, ' ...
-                '%.2f %.2f %.2f deg; without: ratio %.4f)'], subject{1}, options.Session, coregistration.ratio, ...
-                coregistration.ratioIQR, ...
-                coregistration.corr, coregistration.robustSD, coregistration.medianPre, coregistration.medianMain, ...
-                coregistration.translation_mm, coregistration.rotation_deg, ...
-                raw.ratio); %#ok<AGROW>
+                '%.2f %.2f %.2f deg; without: ratio %.4f)'], subject{1}, options.Session, ...
+                coregistration.ratio, coregistration.ratioIQR, coregistration.corr, coregistration.robustSD, ...
+                coregistration.medianPre, coregistration.medianMain, ...
+                coregistration.translation_mm, coregistration.rotation_deg, raw.ratio); %#ok<AGROW>
             fprintf('%s\n', summaryText(end));
         end
         if options.Output
@@ -355,18 +361,18 @@ classdef supporting
         result      = struct('target', options.Target, 'kappas', options.Kappas);
         summaryText = strings(0, 1);
         for subject = subjects
-            subjectField             = matlab.lang.makeValidName(subject{1});
-            % noise of the target in the WM core: robust SD and first-difference estimate
+            subjectField            = matlab.lang.makeValidName(subject{1});
+            % noise of the target in the WM core (uncorrected map M0): robust SD and first-difference estimate
             protocolTarget          = protocols(strcmp({protocols.name}, options.Target));
             [R1Target, ~, wmTarget] = load_series(config, subject{1}, protocolTarget, models(1));
-            target   = atr.nlm.robust_sd(double(R1Target(wmTarget > nlm.coreThreshold)));
-            fdTarget = atr.nlm.first_difference_noise(double(R1Target), wmTarget > nlm.coreThreshold);
+            sdTarget                = atr.nlm.robust_sd(double(R1Target(wmTarget > nlm.coreThreshold)));
+            fdTarget                = atr.nlm.first_difference_noise(double(R1Target), wmTarget > nlm.coreThreshold);
             summaryText(end + 1) = sprintf('%s target %s: WM-core SD %.4f, first-difference noise %.4f', subject{1}, ...
-                options.Target, ...
-                target, fdTarget); %#ok<AGROW>
+                options.Target, sdTarget, fdTarget); %#ok<AGROW>
             % per protocol: the filter strength kappa that brings its WM-core SD to the target's
             for name = names
                 protocol = protocols(strcmp({protocols.name}, name{1}));
+                % first-difference noise of this protocol relative to the target
                 [R1, gmProbability, wmProbability, head] = load_series(config, subject{1}, protocol, models(1));
                 entry         = struct('fdWM', atr.nlm.first_difference_noise(double(R1), ...
                     wmProbability > nlm.coreThreshold));
@@ -374,13 +380,15 @@ classdef supporting
                 if strcmp(name{1}, options.Target)
                     kappa = 0;
                 else
+                    % WM-core SD after filtering with each kappa of the scan, then the kappa that gives the target SD
+                    % (linear interpolation; the largest kappa when the target is not reached)
                     sdScan = zeros(size(options.Kappas));
                     for k = 1:numel(options.Kappas)
                         R1Filtered = filter_series(R1, gmProbability, wmProbability, options.Kappas(k), head, nlm);
                         sdScan(k)  = atr.nlm.robust_sd(double(R1Filtered(wmProbability > nlm.coreThreshold)));
                     end
-                    [u, iFirst] = unique(sdScan);
-                    kappa       = interp1(u, options.Kappas(iFirst), target, 'linear', NaN);
+                    [sdUnique, iFirst] = unique(sdScan);
+                    kappa              = interp1(sdUnique, options.Kappas(iFirst), sdTarget, 'linear', NaN);
                     if isnan(kappa)
                         kappa = options.Kappas(end);
                     end
@@ -391,8 +399,9 @@ classdef supporting
                 for model = models
                     R1Model    = single(er1.data.read(er1.data.derivative(config, subject{1}, protocol, model.desc)));
                     R1Filtered = filter_series(R1Model, gmProbability, wmProbability, kappa, head, nlm);
-                    isWM = wmProbability > parameters.tissueThreshold;
-                    isGM = gmProbability > parameters.tissueThreshold;
+                    isWM       = wmProbability > parameters.tissueThreshold;
+                    isGM       = gmProbability > parameters.tissueThreshold;
+                    % [before after] for each quantity
                     entry.(model.name) = struct( ...
                         'WM', [median(R1Model(isWM)) median(R1Filtered(isWM))], ...
                         'GM', [median(R1Model(isGM)) median(R1Filtered(isGM))], ...
@@ -408,19 +417,18 @@ classdef supporting
             % cross-protocol SD of the medians, before and after filtering
             for model = {models.name}
                 for tissue = {'WM', 'GM'}
+                    % protocolValues(protocol, [before after])
                     protocolValues = cell2mat(cellfun(@(n) result.(subjectField).(n).(model{1}).(tissue{1}), names', ...
                         'UniformOutput', false));
                     result.(subjectField).crossSD.(model{1}).(tissue{1}) = std(protocolValues, 0, 1);
                     summaryText(end + 1) = sprintf('%s cross-protocol SD %s %s: %.4f -> %.4f', subject{1}, model{1}, ...
-                        tissue{1}, ...
-                        std(protocolValues, 0, 1)); %#ok<AGROW>
+                        tissue{1}, std(protocolValues, 0, 1)); %#ok<AGROW>
                 end
             end
-            ratios       = cellfun(@(n) sprintf('%s %.2f', n, result.(subjectField).(n).fdRatio), names, ...
+            ratios               = cellfun(@(n) sprintf('%s %.2f', n, result.(subjectField).(n).fdRatio), names, ...
                 'UniformOutput', false);
             summaryText(end + 1) = sprintf('%s first-difference WM noise relative to %s: %s', subject{1}, ...
-                options.Target, ...
-                strjoin(ratios, ', ')); %#ok<AGROW>
+                options.Target, strjoin(ratios, ', ')); %#ok<AGROW>
         end
         result.text = summaryText;
         if options.Output
@@ -468,7 +476,7 @@ classdef supporting
         readoutParameters = parameters.readoutMT;
         edges             = er1.util.grid([readoutParameters.range(1), readoutParameters.width, ...
             readoutParameters.range(2)]);
-        centres = 0.5 * (edges(1:end - 1) + edges(2:end));
+        centres           = 0.5 * (edges(1:end - 1) + edges(2:end));
         switch options.Model
             case 'MT'
                 desc = 'ATR1DEta';
@@ -479,7 +487,7 @@ classdef supporting
         names     = {'B900', 'C900', 'A900', 'D900', 'E900'};
         protocols = er1.config.protocols(config, 'Session', 'ses-1');
         % readout RF power of each protocol: sum of the squared flip angles, centred
-        rfPower       = zeros(1, numel(names));
+        rfPower = zeros(1, numel(names));
         for k = 1:numel(names)
             rfPower(k) = sum(protocols(strcmp({protocols.name}, names{k})).FA_deg .^ 2);
         end
@@ -490,12 +498,12 @@ classdef supporting
             sprintf("protocols %s, RF = FA1^2+FA2^2 = %s", strjoin(names, ' '), mat2str(rfPower)); ""];
         tissues = {'GM', 'WM'};
         for subject = subjects
+            % medians(tissue, protocol, bin): median R1 per tissue and B1+ bin of each protocol
             medians = nan(2, numel(names), numel(centres));
-            % median R1 per tissue and B1+ bin of each protocol
             for k = 1:numel(names)
                 protocol = protocols(strcmp({protocols.name}, names{k}));
                 R1       = er1.data.read(er1.data.derivative(config, subject{1}, protocol, desc));
-                B1 = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                B1       = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                     'B1inMP2RAGE', 'Suffix', 'B1map')));
                 for iTissue = 1:2
                     tissueMask = er1.data.read(er1.data.tissue_file(config, subject{1}, protocol, ...
@@ -510,21 +518,24 @@ classdef supporting
             end
             % per tissue: deviation from the protocol mean against B1+^2; its slope against the RF power
             for iTissue = 1:2
-                tissueMedians = squeeze(medians(iTissue, :, :));
-                isComplete    = all(isfinite(tissueMedians), 1);
-                deviation     = tissueMedians(:, isComplete) - mean(tissueMedians(:, isComplete), 1);
-                x             = centres(isComplete) .^ 2;
-                slope         = arrayfun(@(k) polyfit(x, deviation(k, :), 1) * [1; 0], 1:numel(names));
+                % tissueMedians(protocol, bin); bins with a median in every protocol
+                tissueMedians    = squeeze(medians(iTissue, :, :));
+                isComplete       = all(isfinite(tissueMedians), 1);
+                deviation        = tissueMedians(:, isComplete) - mean(tissueMedians(:, isComplete), 1);
+                % slope of each protocol's deviation against B1+^2 (first polyfit coefficient)
+                B1Squared        = centres(isComplete) .^ 2;
+                slope            = arrayfun(@(k) polyfit(B1Squared, deviation(k, :), 1) * [1; 0], 1:numel(names));
+                % readout MT predicts slopes proportional to the centred RF power
                 lineCoefficients = polyfit(rfPowerCentred, slope, 1);
                 correlation      = corrcoef(rfPowerCentred, slope);
                 result.(matlab.lang.makeValidName(subject{1})).(tissues{iTissue}) = struct( ...
                     'B1', centres(isComplete), 'delta', deviation, 'slope', slope, 'corr', correlation(1, 2), ...
                     'slopePer80RF', lineCoefficients(1) * 80);
-                slopes       = strjoin(arrayfun(@(k) sprintf('%s %+.4f', names{k}, slope(k)), 1:numel(names), ...
-                    'UniformOutput', false), ' ');
+                slopes               = strjoin(arrayfun(@(k) sprintf('%s %+.4f', names{k}, slope(k)), ...
+                    1:numel(names), 'UniformOutput', false), ' ');
                 summaryText(end + 1) = sprintf(['%s %s: B1+ bins %.2f-%.2f | slopes %s | corr(slope, RF) %+.2f; ' ...
-                    'slope per 80 RF units %+.4f'], subject{1}, tissues{iTissue}, min(centres(isComplete)), ...
-                    max(centres(isComplete)), slopes, ...
+                    'slope per 80 RF units %+.4f'], subject{1}, tissues{iTissue}, ...
+                    min(centres(isComplete)), max(centres(isComplete)), slopes, ...
                     correlation(1, 2), lineCoefficients(1) * 80); %#ok<AGROW>
             end
         end
@@ -576,13 +587,13 @@ classdef supporting
             % raw voxel-wise eta (er1.eta_spatial.eta_map) and the tissue maps of C900
             eta = double(er1.data.read(er1.data.output_file(config, subject{1}, protocol, 'etamapRaw', ...
                 'Suffix', 'etamap')));
-            tissueProbability   = arrayfun(@(k) double(er1.data.read(er1.data.tissue_file(config, subject{1}, ...
-                protocol, ...
-                k))), 1:3, 'UniformOutput', false);
+            tissueProbability = arrayfun(@(k) double(er1.data.read(er1.data.tissue_file(config, subject{1}, ...
+                protocol, k))), 1:3, 'UniformOutput', false);
             % local CSF fraction: mean of c3 in a 5-voxel (4.5 mm) box
             csfLocal = convn(tissueProbability{3}, ones(5, 5, 5) / 125, 'same');
             brain    = (tissueProbability{1} + tissueProbability{2} + tissueProbability{3}) > 0.5;
-            % regions from the brain extent: interior, lateral and anterior/posterior
+            % regions from the brain extent: interior, lateral and anterior/posterior; X and Y run from -1 to 1 over
+            % the extent of the brain along the first (left-right) and second (anterior-posterior) axis
             xRange       = find(any(any(brain, 3), 2));
             yRange       = find(any(any(brain, 3), 1));
             X            = ((1:size(eta, 1))' - (xRange(1) + xRange(end)) / 2) / ((xRange(end) - xRange(1)) / 2);
@@ -599,7 +610,8 @@ classdef supporting
                 for iRegion = 1:3
                     row = strings(1, 4);
                     for k = 1:4
-                        inBin     = tissueMask & region{iRegion} & csfLocal >= binEdges(k) & csfLocal < binEdges(k + 1);
+                        inBin     = tissueMask & region{iRegion} & csfLocal >= binEdges(k) ...
+                            & csfLocal < binEdges(k + 1);
                         nVoxels   = nnz(inBin);
                         medianEta = NaN;
                         if nVoxels >= 200
@@ -647,8 +659,8 @@ classdef supporting
         arguments
             config (1, 1) struct = er1.config.setup()
         end
-        subjects = {'sub-01', 'sub-02', 'sub-03'};
-        sessions = {'ses1', {'A900', 'B900', 'C900', 'D900', 'E900'}; 'ses2', {'A600', 'B600', 'C600'}};
+        subjects    = {'sub-01', 'sub-02', 'sub-03'};
+        sessions    = {'ses1', {'A900', 'B900', 'C900', 'D900', 'E900'}; 'ses2', {'A600', 'B600', 'C600'}};
         % B1+ bins and the minimum voxel count per bin
         edges       = 0.70:0.05:1.20;
         nMin        = 2000;
@@ -665,11 +677,11 @@ classdef supporting
                         'MB', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DB1c')), ...
                         'ME', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1')), ...
                         'M0E', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1noB1')));
-                    B1    = read(er1.data.derivative(config, subject{1}, protocol, 'B1inMP2RAGE', 'Suffix', 'B1map'));
-                    tissueProbability     = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, ...
-                        n)), 1:2, ...
-                        'UniformOutput', false);
-                    entry = struct();
+                    B1                = read(er1.data.derivative(config, subject{1}, protocol, 'B1inMP2RAGE', ...
+                        'Suffix', 'B1map'));
+                    tissueProbability = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), ...
+                        1:2, 'UniformOutput', false);
+                    entry             = struct();
                     % tissue medians and the per-bin medians of M0E - ME and M0 - MB
                     for tissue = {'GM', 1; 'WM', 2}'
                         tissueMask = tissueProbability{tissue{2}} > 0.9 & B1 > 0;
@@ -681,19 +693,19 @@ classdef supporting
                             binMask = tissueMask & B1 >= edges(k) & B1 < edges(k + 1);
                             if nnz(binMask) >= nMin
                                 differenceM0E(end + 1) = median(R1Maps.M0E(binMask) - R1Maps.ME(binMask)); %#ok<AGROW>
-                                differenceM0(end + 1) = median(R1Maps.M0(binMask) - R1Maps.MB(binMask)); %#ok<AGROW>
-                                centre(end + 1) = (edges(k) + edges(k + 1)) / 2; %#ok<AGROW>
+                                differenceM0(end + 1)  = median(R1Maps.M0(binMask) - R1Maps.MB(binMask)); %#ok<AGROW>
+                                centre(end + 1)        = (edges(k) + edges(k + 1)) / 2; %#ok<AGROW>
                             end
                         end
                         entry.bins.(tissue{1}) = struct('B1', centre, 'M0E_ME', differenceM0E, 'M0_MB', differenceM0);
                     end
                     result.(subjectField).(sessions{iSession, 1}).(name{1}) = entry;
-                    span         = @(v) [min(v) max(v)];
+                    span                 = @(values) [min(values) max(values)];
                     summaryText(end + 1) = sprintf(['%s %s | GM M0E-ME %+.3f, WM %+.3f | over B1+ bins %.2f-%.2f: ' ...
                         'M0E-ME GM %+.3f..%+.3f WM %+.3f..%+.3f; M0-MB WM %+.3f..%+.3f'], subject{1}, name{1}, ...
-                        entry.median.M0E.GM - entry.median.ME.GM, entry.median.M0E.WM ...
-                        - entry.median.ME.WM, span(entry.bins.WM.B1), ...
-                        span(entry.bins.GM.M0E_ME), span(entry.bins.WM.M0E_ME), span(entry.bins.WM.M0_MB)); %#ok<AGROW>
+                        entry.median.M0E.GM - entry.median.ME.GM, entry.median.M0E.WM - entry.median.ME.WM, ...
+                        span(entry.bins.WM.B1), span(entry.bins.GM.M0E_ME), span(entry.bins.WM.M0E_ME), ...
+                        span(entry.bins.WM.M0_MB)); %#ok<AGROW>
                 end
             end
         end
@@ -704,12 +716,14 @@ classdef supporting
             for tissue = {'GM', 'WM'}
                 summaryLine = string(sprintf('%s %s:', sessions{iSession, 1}, tissue{1}));
                 for model = {'M0', 'MB', 'ME', 'M0E'}
-                    medians = @(subject, n) result.(matlab.lang.makeValidName(subject)).(sessions{iSession, ...
-                        1}).(n).median.(model{1}).(tissue{1});
-                    subjectSds   = cellfun(@(subject) std(cellfun(@(n) medians(subject, n), sessions{iSession, 2})), ...
+                    % median of this model and tissue in one subject and series; SD over the series per subject
+                    medians    = @(subject, n) result.(matlab.lang.makeValidName(subject)).(sessions{iSession, 1}) ...
+                        .(n).median.(model{1}).(tissue{1});
+                    subjectSds = cellfun(@(subject) std(cellfun(@(n) medians(subject, n), sessions{iSession, 2})), ...
                         subjects);
                     result.sd.(sessions{iSession, 1}).(tissue{1}).(model{1}) = subjectSds;
-                    summaryLine = summaryLine + sprintf('  %s %s', model{1}, strjoin(compose('%.3f', subjectSds), '/'));
+                    summaryLine = summaryLine + sprintf('  %s %s', model{1}, ...
+                        strjoin(compose('%.3f', subjectSds), '/'));
                 end
                 summaryText(end + 1) = summaryLine; %#ok<AGROW>
             end
@@ -725,21 +739,22 @@ end
 % =====================================================================================================================
 
 function result = compare(pre, main, mask, minB1)
-% agreement of two B1+ maps in the mask: ratio, its IQR, correlation and robust SD of the difference
+% Agreement of two B1+ maps in the mask: ratio, its IQR, correlation and robust SD of the difference (both maps above
+% minB1).
 bothValid   = mask & pre > minB1 & main > minB1;
 B1Pre       = pre(bothValid);
 B1Main      = main(bothValid);
 ratio       = B1Main ./ B1Pre;
 difference  = B1Main - B1Pre;
 correlation = corrcoef(B1Pre, B1Main);
-result      = struct('n', nnz(bothValid), 'medianPre', median(B1Pre), 'medianMain', median(B1Main), 'ratio', ...
-    median(ratio), ...
-    'ratioIQR', er1.util.percentile(ratio, [25 75]), 'corr', correlation(1, 2), ...
+% robust SD: 1.4826 x the median absolute deviation (the SD for normally distributed values)
+result      = struct('n', nnz(bothValid), 'medianPre', median(B1Pre), 'medianMain', median(B1Main), ...
+    'ratio', median(ratio), 'ratioIQR', er1.util.percentile(ratio, [25 75]), 'corr', correlation(1, 2), ...
     'robustSD', 1.4826 * median(abs(difference - median(difference))));
 end
 
 function [R1, gmProb, wmProb, head] = load_series(config, subject, protocol, model)
-% R1 map, GM and WM probabilities and head mask of a series
+% R1 map, GM and WM probabilities and head mask of a series.
 R1     = single(er1.data.read(er1.data.derivative(config, subject, protocol, model.desc)));
 gmProb = er1.data.read(er1.data.tissue_file(config, subject, protocol, 1));
 wmProb = er1.data.read(er1.data.tissue_file(config, subject, protocol, 2));

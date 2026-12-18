@@ -56,21 +56,25 @@ classdef pd_analyses
         % per subject and protocol: fit tissue PD with the R1 (and B1+, eta) of each model
         for subject = subjects
             for name = names
-                protocol         = protocols(strcmp({protocols.name}, name{1}));
+                protocol      = protocols(strcmp({protocols.name}, name{1}));
                 % sequence parameters and the magnitude of the INV1/INV2 pair after removing their common phase
                 [recon, side] = er1.data.recon_files(config, subject{1}, protocol);
                 sequence      = er1.model.sequence(side);
-                I1 = complex(read(recon.inv1Real), read(recon.inv1Imag));
-                I2 = complex(read(recon.inv2Real), read(recon.inv2Imag));
+                % (the largest singular value of the real 2 x 2 matrix [Re I1 Im I1; Re I2 Im I2]: the length of the
+                % pair (I1, I2) rotated by the common phase that makes it as real as possible)
+                I1                = complex(read(recon.inv1Real), read(recon.inv1Imag));
+                I2                = complex(read(recon.inv2Real), read(recon.inv2Imag));
                 magnitude1Squared = abs(I1) .^ 2;
                 magnitude2Squared = abs(I2) .^ 2;
                 magnitude         = sqrt(0.5 * (magnitude1Squared + magnitude2Squared) + ...
                     0.5 * sqrt((magnitude2Squared - magnitude1Squared) .^ 2 + 4 * real(conj(I1) .* I2) .^ 2));
                 clear I1 I2 magnitude1Squared magnitude2Squared
                 % tissue probabilities, the R1 maps of the three models, eta(R1), B1+ and where it is valid
-                tissueProbability  = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), 1:3, ...
+                tissueProbability = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), 1:3, ...
                     'UniformOutput', false);
-                R1 = struct('M0', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1D')), ...
+                % R1.<model>: M0 = desc ATR1D, MB = ATR1DB1c, ME = ATR1DEtaR1 (whose eta map is read below)
+                R1 = struct( ...
+                    'M0', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1D')), ...
                     'MB', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DB1c')), ...
                     'ME', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1')));
                 eta     = read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1', 'Suffix', 'eta'));
@@ -82,15 +86,18 @@ classdef pd_analyses
                     R1.M0 > fitParameters.minR1 & R1.MB > fitParameters.minR1 & R1.ME > fitParameters.minR1;
                 index = find(mask);
                 info  = niftiinfo(recon.inv1Real);
-                % receive-field smoothness in voxels, tissue fractions (rows sum to 1) and pure-tissue voxels
+                % receive-field smoothness in voxels, tissue fractions (rows sum to 1) and pure-tissue voxels;
+                % weights and pure have one row per voxel of index, columns GM, WM, CSF
                 sigmaVoxels = fitParameters.sigmaMm ./ info.PixelDimensions(1:3);
                 weights     = [tissueProbability{1}(index), tissueProbability{2}(index), tissueProbability{3}(index)];
                 weights     = weights ./ max(sum(weights, 2), 1e-6);
                 pure        = [tissueProbability{1}(index), tissueProbability{2}(index), ...
                     tissueProbability{3}(index)] > parameters.tissueThreshold;
-                key      = matlab.lang.makeValidName(sprintf('%s_%s', subject{1}, name{1}));
+                % result field of this subject and protocol, e.g. sub_01_A900
+                key = matlab.lang.makeValidName(sprintf('%s_%s', subject{1}, name{1}));
                 for model = models
-                    % B1+ and eta of the model
+                    % B1+ and eta of the model: M0 B1+ = 1 and eta 0.96, MB the Sa2RAGE B1+ and eta 0.96, ME the
+                    % Sa2RAGE B1+ and the voxel eta(R1)
                     switch model{1}
                         case 'M0'
                             B1Model  = ones(numel(index), 1);
@@ -102,10 +109,12 @@ classdef pd_analyses
                             B1Model  = B1(index);
                             etaModel = eta(index);
                     end
-                    % model signal; q = measured / model = PD x receive field, which fit_receive separates
-                    S = atr.model.signal(sequence, R1.(model{1})(index), 'B1', B1Model, 'Eta', etaModel);
+                    % model signal pair S (one row per voxel) at the model's R1, B1+ and eta; q = measured / model
+                    % = PD x receive field, which fit_receive separates into tissue PD (GM = 1) and a smooth field
+                    S           = atr.model.signal(sequence, R1.(model{1})(index), 'B1', B1Model, 'Eta', etaModel);
                     signalRatio = magnitude(index) ./ vecnorm(S, 2, 2);
-                    pdTissue    = er1.util.fit_receive(signalRatio, mask, weights, pure, 'SigmaVoxels', sigmaVoxels, ...
+                    pdTissue    = er1.util.fit_receive(signalRatio, mask, weights, pure, ...
+                        'SigmaVoxels', sigmaVoxels, ...
                         'Iterations', fitParameters.iterations);
                     result.(key).(model{1}) = struct('PD', pdTissue, 'n', sum(pure, 1));
                 end
@@ -119,8 +128,10 @@ classdef pd_analyses
             "Fitted tissue PD (GM = 1) per protocol, %s; models M0 (B1+ = 1, eta 0.96), MB (B1+, eta 0.96), " + ...
             "ME (B1+, eta(R1))", session);
         for model = models
-            pdOf            = @(subjectName, n, ...
-                iTissue) result.(matlab.lang.makeValidName([subjectName '_' n])).(model{1}).PD(iTissue);
+            % pdOf(subject, protocol, tissue): fitted PD of this model (tissue 2 = WM/GM, 3 = CSF/GM)
+            pdOf  = @(subjectName, protocolName, iTissue) ...
+                result.(matlab.lang.makeValidName([subjectName '_' protocolName])).(model{1}).PD(iTissue);
+            % SD over the protocols per subject, then the mean over subjects
             sdWm  = mean(cellfun(@(subjectName) std(cellfun(@(n) pdOf(subjectName, n, 2), names), 1), subjects));
             sdCsf = mean(cellfun(@(subjectName) std(cellfun(@(n) pdOf(subjectName, n, 3), names), 1), subjects));
             [leaveOneOutWm, leaveOneOutCsf] = deal([]);
@@ -128,9 +139,9 @@ classdef pd_analyses
                 for k = 1:numel(names)
                     % error of predicting a protocol's PD ratio by the mean of the others
                     others        = names(setdiff(1:numel(names), k));
-                    relativeError = @(tissueProbability) abs(mean(cellfun(@(n) pdOf(subjectName{1}, n, ...
-                        tissueProbability), others)) / pdOf(subjectName{1}, names{k}, tissueProbability) - 1);
-                    leaveOneOutWm(end + 1) = relativeError(2);                         %#ok<AGROW> WM/GM
+                    relativeError = @(iTissue) abs(mean(cellfun(@(n) pdOf(subjectName{1}, n, iTissue), others)) ...
+                        / pdOf(subjectName{1}, names{k}, iTissue) - 1);
+                    leaveOneOutWm(end + 1)  = relativeError(2);                         %#ok<AGROW> WM/GM
                     leaveOneOutCsf(end + 1) = relativeError(3);                         %#ok<AGROW> CSF/GM
                 end
             end
@@ -147,8 +158,8 @@ classdef pd_analyses
                     'UniformOutput', false);
                 pdRatios = cell2mat(pdRatios');
                 summaryText(end + 1) = sprintf('  %s %s: WM/GM %.3f-%.3f, CSF/GM %.3f-%.3f', subjectName{1}, ...
-                    model{1}, ...
-                    min(pdRatios(:, 1)), max(pdRatios(:, 1)), min(pdRatios(:, 2)), max(pdRatios(:, 2))); %#ok<AGROW>
+                    model{1}, min(pdRatios(:, 1)), max(pdRatios(:, 1)), ...
+                    min(pdRatios(:, 2)), max(pdRatios(:, 2))); %#ok<AGROW>
             end
         end
         % --- outputs: results/pd_models_<session>.json and .txt ---
@@ -210,19 +221,21 @@ classdef pd_analyses
         pdRegion = containers.Map('KeyType', 'char', 'ValueType', 'any');
         for subject = subjects
             for name = names
-                protocol         = protocols(strcmp({protocols.name}, name{1}));
+                protocol      = protocols(strcmp({protocols.name}, name{1}));
                 % sequence parameters and the magnitude of the INV1/INV2 pair after removing their common phase
                 [recon, side] = er1.data.recon_files(config, subject{1}, protocol);
                 sequence      = er1.model.sequence(side);
-                I1 = complex(read(recon.inv1Real), read(recon.inv1Imag));
-                I2 = complex(read(recon.inv2Real), read(recon.inv2Imag));
+                % (the largest singular value of the real 2 x 2 matrix [Re I1 Im I1; Re I2 Im I2]: the length of the
+                % pair (I1, I2) rotated by the common phase that makes it as real as possible)
+                I1                = complex(read(recon.inv1Real), read(recon.inv1Imag));
+                I2                = complex(read(recon.inv2Real), read(recon.inv2Imag));
                 magnitude1Squared = abs(I1) .^ 2;
                 magnitude2Squared = abs(I2) .^ 2;
                 magnitude         = sqrt(0.5 * (magnitude1Squared + magnitude2Squared) + ...
                     0.5 * sqrt((magnitude2Squared - magnitude1Squared) .^ 2 + 4 * real(conj(I1) .* I2) .^ 2));
                 clear I1 I2 magnitude1Squared magnitude2Squared
                 % tissue probabilities, R1 and eta of model ME, B1+ and where it is valid
-                tissueProbability       = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), ...
+                tissueProbability = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), ...
                     1:3, 'UniformOutput', false);
                 R1      = read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1'));
                 eta     = read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1', 'Suffix', 'eta'));
@@ -241,7 +254,7 @@ classdef pd_analyses
                 pure        = [tissueProbability{1}(index), tissueProbability{2}(index), ...
                     tissueProbability{3}(index)] > parameters.tissueThreshold;
                 % q = measured / model signal = PD x receive field; voxel PD = q / A, scaled so that CSF = 1
-                S        = atr.model.signal(sequence, R1(index), 'B1', B1(index), 'Eta', eta(index));
+                S                 = atr.model.signal(sequence, R1(index), 'B1', B1(index), 'Eta', eta(index));
                 signalRatio       = magnitude(index) ./ vecnorm(S, 2, 2);
                 [~, receiveField] = er1.util.fit_receive(signalRatio, mask, weights, pure, ...
                     'SigmaVoxels', sigmaVoxels, 'Iterations', fitParameters.iterations);
@@ -249,23 +262,25 @@ classdef pd_analyses
                 pdVoxel   = pdVoxel / median(pdVoxel(pure(:, 3)));          % CSF = 1
                 PD        = zeros(size(mask));
                 PD(index) = pdVoxel;
+                % optional derivative desc-PDs<sigma>_PDmap (single)
                 if options.WriteMaps
                     output              = info;
                     output.Datatype     = 'single';
                     output.BitsPerPixel = 32;
-                    file             = er1.data.output_file(config, subject{1}, protocol, sprintf('PDs%g', ...
-                        options.SigmaMm), 'Suffix', 'PDmap');
+                    file                = er1.data.output_file(config, subject{1}, protocol, ...
+                        sprintf('PDs%g', options.SigmaMm), 'Suffix', 'PDmap');
                     niftiwrite(single(PD), file, output);
                 end
                 % median PD per Neuromorphometrics region in the parenchyma (no CSF), plus all GM (1001) and WM (1002)
-                labels     = read(er1.data.derivative(config, subject{1}, protocol, 'neuromorphometrics', ...
+                % (add appends to the list of the region key 'subject|label', one value per protocol)
+                labels      = read(er1.data.derivative(config, subject{1}, protocol, 'neuromorphometrics', ...
                     'Suffix', 'dseg'));
-                parenchyma = tissueProbability{3} < 0.1 ...
+                parenchyma  = tissueProbability{3} < 0.1 ...
                     & (tissueProbability{1} + tissueProbability{2}) > parameters.tissueThreshold & mask;
                 labelValues = round(labels(parenchyma));
-                value       = PD(parenchyma);
+                pdValues    = PD(parenchyma);
                 for labelValue = unique(labelValues(labelValues > 0))'
-                    add(sprintf('%s|%d', subject{1}, labelValue), median(value(labelValues == labelValue)));
+                    add(sprintf('%s|%d', subject{1}, labelValue), median(pdValues(labelValues == labelValue)));
                 end
                 add(sprintf('%s|1001', subject{1}), ...
                     median(PD(tissueProbability{1} > parameters.tissueThreshold & mask)));
@@ -276,8 +291,8 @@ classdef pd_analyses
             end
         end
 
-        % join with the regional eta of er1.eta_spatial.eta_regions (session 1): mean PD over the protocols, MTV = 1 -
-        % PD
+        % join with the regional eta of er1.eta_spatial.eta_regions (session 1): mean PD over the protocols,
+        % MTV = 1 - PD; regions not measured in all five protocols are left out
         regions = readtable(er1.data.result_file(config, 'eta_regions_summary.csv'), ...
             'TextType', 'string', 'Delimiter', ',');
         regions = regions(regions.ses == "ses-1", :);
@@ -320,28 +335,30 @@ end
 function summaryText = summary(rows, sigma)
 % Regional eta against R1, MTV and both (regions of brain tissue only), and residuals per category.
 fit         = rows(~ismember({rows.cat}, {'tissue', 'other'}));
-y           = [fit.eta]';
-X           = struct('R1', [fit.R1]', 'MTV', [fit.MTV]');
+etaRegions  = [fit.eta]';
+regressors  = struct('R1', [fit.R1]', 'MTV', [fit.MTV]');
 summaryText = sprintf("Regional eta vs R1 and MTV, ses-1, %d regions, receive-field sigma %g mm", numel(fit), sigma);
-result      = struct();
-for k = {'R1', 'MTV'}
-    x          = X.(k{1});
-    lineCoefficients = polyfit(x, y, 1);
-    residuals        = y - polyval(lineCoefficients, x);
-    result.(k{1})    = residuals;
-    correlation      = corrcoef(x, y);
+% residualsOf.<regressor>: residual eta of each region after the fit on that regressor (R1, MTV, both)
+residualsOf = struct();
+% one regressor at a time: straight line, correlation and RMS residual
+for regressorName = {'R1', 'MTV'}
+    regressor                      = regressors.(regressorName{1});
+    lineCoefficients               = polyfit(regressor, etaRegions, 1);
+    residuals                      = etaRegions - polyval(lineCoefficients, regressor);
+    residualsOf.(regressorName{1}) = residuals;
+    correlation                    = corrcoef(regressor, etaRegions);
     summaryText(end + 1) = sprintf("  eta = %.3f %+.3f %s: r = %.2f, RMS resid %.4f", ...
-        lineCoefficients(2), lineCoefficients(1), k{1}, correlation(1, 2), sqrt(mean(residuals .^ 2))); %#ok<AGROW>
+        lineCoefficients(2), lineCoefficients(1), regressorName{1}, correlation(1, 2), ...
+        sqrt(mean(residuals .^ 2))); %#ok<AGROW>
 end
-% both regressors together
-designMatrix  = [ones(numel(y), 1), X.R1, X.MTV];
-coefficients  = designMatrix \ y;
-residuals     = y - designMatrix * coefficients;
-result.R1_MTV = residuals;
+% both regressors together: eta = c1 + c2 R1 + c3 MTV
+designMatrix       = [ones(numel(etaRegions), 1), regressors.R1, regressors.MTV];
+coefficients       = designMatrix \ etaRegions;
+residuals          = etaRegions - designMatrix * coefficients;
+residualsOf.R1_MTV = residuals;
 summaryText(end + 1) = sprintf("  eta = %.3f %+.3f R1 %+.3f MTV: RMS resid %.4f", coefficients(1), coefficients(2), ...
-    coefficients(3), ...
-    sqrt(mean(residuals .^ 2)));
-correlation = corrcoef(X.R1, X.MTV);
+    coefficients(3), sqrt(mean(residuals .^ 2)));
+correlation = corrcoef(regressors.R1, regressors.MTV);
 summaryText(end + 1) = sprintf("  R1 vs MTV: r = %.2f", correlation(1, 2));
 summaryText(end + 1) = "  median residual per category (R1 / MTV / R1+MTV), median MTV, median R1:";
 % median residuals per category
@@ -350,14 +367,14 @@ for category = {'cerebral cortex', 'cerebral WM', 'cerebellar cortex', 'cerebell
     inCategory = strcmp({fit.cat}, category{1})';
     if any(inCategory)
         summaryText(end + 1) = sprintf("    %-18s n=%3d  %+.4f  %+.4f  %+.4f   MTV %.3f  R1 %.3f", category{1}, ...
-            sum(inCategory), ...
-            median(result.R1(inCategory)), median(result.MTV(inCategory)), median(result.R1_MTV(inCategory)), ...
-            median(X.MTV(inCategory)), median(X.R1(inCategory))); %#ok<AGROW>
+            sum(inCategory), median(residualsOf.R1(inCategory)), median(residualsOf.MTV(inCategory)), ...
+            median(residualsOf.R1_MTV(inCategory)), median(regressors.MTV(inCategory)), ...
+            median(regressors.R1(inCategory))); %#ok<AGROW>
     end
 end
+% the whole-tissue rows (all GM, all WM) per subject
 for row = rows(strcmp({rows.cat}, 'tissue'))
     summaryText(end + 1) = sprintf("    tissue %s %s: eta %.3f R1 %.3f MTV %.3f (SD over protocols %.3f)", row.sub, ...
-        row.name, ...
-        row.eta, row.R1, row.MTV, row.pd_sd); %#ok<AGROW>
+        row.name, row.eta, row.R1, row.MTV, row.pd_sd); %#ok<AGROW>
 end
 end

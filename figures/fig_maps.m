@@ -62,23 +62,25 @@ classdef fig_maps
             {'$B^+_{1,\mathrm{corr}}$', '$\eta_{84}$'}, {'$B^+_{1,\mathrm{nom}}$', '$\eta_{R_1}$'}, ...
             {'$B^+_{1,\mathrm{corr}}$', '$\eta_{R_1}$'}};
 
-        % series: {kind, surface set (er1.cortex_maps.cortical_surfaces Tag), protocol, label, key}; the SD series is
-        % the
-        % vertex-wise SD over the R1 series listed in its third entry
-        R1Cols = @(tag, names) cellfun(@(n) {'R1', tag, n, er1.fig.protocol_label(n), n}, names, ...
+        % series, one cell each: {kind, surface set (Tag of er1.cortex_maps.cortical_surfaces), protocol, label, key};
+        % the SD series is the vertex-wise SD over the R1 series whose numbers are its third entry (1:8: all eight)
+        R1Columns = @(tag, protocolNames) cellfun(@(protocolName) ...
+            {'R1', tag, protocolName, er1.fig.protocol_label(protocolName), protocolName}, protocolNames, ...
             'UniformOutput', false);
-        columns   = [R1Cols('', {'A900', 'B900', 'C900', 'D900', 'E900'}), ...
-            R1Cols('ses-2_C600', {'A600', 'B600', 'C600'}), {{'SD', '', 1:8, 'SD, all', 'SDall'}}];
+        columns   = [R1Columns('', {'A900', 'B900', 'C900', 'D900', 'E900'}), ...
+            R1Columns('ses-2_C600', {'A600', 'B600', 'C600'}), {{'SD', '', 1:8, 'SD, all', 'SDall'}}];
 
         % surface samples on the average mesh (both hemispheres, left then right), cortex mask of the template
-        tdir        = fullfile(config.spm, 'toolbox', 'CAT', 'templates_surfaces');
-        mesh        = gifti(fullfile(tdir, 'mesh.inflated.freesurfer.gii'));
-        vertices    = double(mesh.vertices);
-        faces       = double(mesh.faces);
-        nVertices   = size(vertices, 1);
-        cortex      = [read_mask(fullfile(tdir, 'lh.mask')); read_mask(fullfile(tdir, 'rh.mask'))];
-        isSD        = cellfun(@(column) strcmp(column{1}, 'SD'), columns);
-        surfaceData = cell(numel(models), numel(columns));
+        templateFolder = fullfile(config.spm, 'toolbox', 'CAT', 'templates_surfaces');
+        mesh           = gifti(fullfile(templateFolder, 'mesh.inflated.freesurfer.gii'));
+        vertices       = double(mesh.vertices);
+        faces          = double(mesh.faces);
+        nVertices      = size(vertices, 1);
+        cortex         = [read_mask(fullfile(templateFolder, 'lh.mask'))
+            read_mask(fullfile(templateFolder, 'rh.mask'))];
+        isSD           = cellfun(@(column) strcmp(column{1}, 'SD'), columns);
+        % surfaceData{model, series}: one value per vertex; the R1 series are read, the SD series computed from them
+        surfaceData    = cell(numel(models), numel(columns));
         for i = 1:numel(models)
             for j = find(~isSD)
                 surfaceFolder     = fullfile(config.work, 'cat12', options.Subject, columns{j}{2}, 'surf');
@@ -98,6 +100,7 @@ classdef fig_maps
         imageData    = cell(size(surfaceData));
         renderFigure = figure('Visible', 'off', 'Color', 'w', 'Units', 'pixels', 'Position', [0 0 900 700]);
         for k = 1:numel(surfaceData)
+            % window and colour map of the panel's series; values outside the window take the end colours
             [~, j]        = ind2sub(size(surfaceData), k);
             displayWindow = options.Window;
             colours       = colourMap;
@@ -109,6 +112,7 @@ classdef fig_maps
             scaled = min(max((values - displayWindow(1)) / diff(displayWindow), 0), 1);
             colour = colours(1 + round(scaled * (size(colours, 1) - 1)), :);
             colour(~cortex | ~isfinite(values), :) = repmat(grey, nnz(~cortex | ~isfinite(values)), 1);
+            % the inflated mesh with interpolated vertex colours, lit from the camera, printed to an image
             clf(renderFigure);
             axPanel = axes(renderFigure, 'Position', [0 0 1 1]);
             patch(axPanel, 'Vertices', vertices, 'Faces', faces, 'FaceVertexCData', colour, 'FaceColor', 'interp', ...
@@ -133,8 +137,7 @@ classdef fig_maps
             end
         end
         writelines(jsonencode(result, 'PrettyPrint', true), fullfile(config.work, 'results', ...
-            sprintf('cortex_%s.json', ...
-            options.Subject)));
+            sprintf('cortex_%s.json', options.Subject)));
         end
 
         function volume(config, options)
@@ -239,14 +242,14 @@ classdef fig_maps
         nRows     = numel(protocolNames) + 1;
         nColumns  = numel(models);
         imageData = cell(nRows, nColumns);
-        result    = struct('subject', options.Subject, 'set', options.Set, 'x', options.X, 'midlineDist', ...
-            options.MidlineDist, ...
-            'sliceIndex', iSlice, 'fwhmSD', 6);
+        result    = struct('subject', options.Subject, 'set', options.Set, 'x', options.X, ...
+            'midlineDist', options.MidlineDist, 'sliceIndex', iSlice, 'fwhmSD', 6);
         % slice image of every protocol (rows) and model (columns): R1 in Window, SD in SDWindow, white outside
         for i = 1:nColumns
             for j = 1:nRows
                 if j <= numel(protocolNames)
-                    sliceImage = sliceOf(fullfile(volumeFolder, sprintf('R1_%s_%s.nii', protocolNames{j}, models{i})));
+                    sliceImage    = sliceOf(fullfile(volumeFolder, ...
+                        sprintf('R1_%s_%s.nii', protocolNames{j}, models{i})));
                     displayWindow = options.Window;
                     colours       = colourMap;
                 else
@@ -257,16 +260,18 @@ classdef fig_maps
                     volumeData    = spm_read_vols(spm_vol(fileName));
                     result.medianSD.(models{i}) = median(volumeData(isfinite(volumeData)));
                 end
+                % crop, scale into the window and map to colours
                 sliceImage = sliceImage(rowIndex, columnIndex);
                 scaled     = min(max((sliceImage - displayWindow(1)) / diff(displayWindow), 0), 1);
                 scaled(~isfinite(scaled)) = 0;
-                rgb             = reshape(colours(1 + round(scaled(:) * (size(colours, 1) - 1)), :), ...
+                rgb                         = reshape(colours(1 + round(scaled(:) * (size(colours, 1) - 1)), :), ...
                     [size(sliceImage) 3]);
                 rgb(repmat(~mask, [1 1 3])) = 1;                % white outside the brain
                 imageData{j, i}             = rgb;
             end
         end
-        % compose: protocols in rows, models in columns (as fig_maps.cortex), SD row set apart by a small gap
+        % compose: protocols in rows, models in columns (as fig_maps.cortex), SD row set apart by a small gap;
+        % layout in cm: label column at the left, model headers at the top, colour bars at the bottom
         figWidth    = style.width.double;
         aspect      = numel(rowIndex) / numel(columnIndex);
         leftCm      = 1.45;
@@ -278,12 +283,13 @@ classdef fig_maps
         figHeight   = headCm + imageHeight * nRows + gapCm + barCm;
         fig         = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
             'Position', [2 2 figWidth figHeight]);
-        rowLabels = [cellfun(@er1.fig.protocol_label, protocolNames, 'UniformOutput', false), {'SD'}];
+        rowLabels   = [cellfun(@er1.fig.protocol_label, protocolNames, 'UniformOutput', false), {'SD'}];
         for i = 1:nColumns
             for j = 1:nRows
+                % bottom of the panel (the SD row a gap lower)
                 y       = figHeight - headCm - j * imageHeight - gapCm * (j == nRows);
-                axPanel = axes(fig, 'Units', 'centimeters', 'Position', [leftCm + (i - 1) * cellCm, y, cellCm, ...
-                    imageHeight]);
+                axPanel = axes(fig, 'Units', 'centimeters', ...
+                    'Position', [leftCm + (i - 1) * cellCm, y, cellCm, imageHeight]);
                 image(axPanel, imageData{j, i});
                 axis(axPanel, 'image', 'off');
                 if j == 1
@@ -298,14 +304,13 @@ classdef fig_maps
                 end
             end
         end
+        % colour bars (normalised units): R1 under the first columns, SD to the right (its FWHM goes in the caption)
         left      = leftCm / figWidth;
         cellWidth = cellCm / figWidth;
         er1.fig.colour_bar(fig, [left + 0.25 * cellWidth, 0.55 / figHeight, 2.5 * cellWidth, 0.2 / figHeight], ...
-            colourMap, options.Window, ...
-            '$R_1$ [s$^{-1}$]', style);
+            colourMap, options.Window, '$R_1$ [s$^{-1}$]', style);
         er1.fig.colour_bar(fig, [left + 3.25 * cellWidth, 0.55 / figHeight, 1.5 * cellWidth, 0.2 / figHeight], ...
-            sdMap, options.SDWindow, ...
-            'SD [s$^{-1}$]', style);                                 % smoothing FWHM goes in the caption
+            sdMap, options.SDWindow, 'SD [s$^{-1}$]', style);
         fprintf('%s: %.1f x %.1f cm\n', options.Name, figWidth, figHeight);
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
         close(fig);
@@ -340,16 +345,18 @@ classdef fig_maps
         protocols = er1.config.protocols(config, 'Session', 'ses-1');
         protocol  = protocols(strcmp({protocols.name}, 'C900'));
         % C900 of session 1 in every subject; viridis for the eta maps
-        viridis  = colour_map([68 1 84; 72 40 120; 62 74 137; 49 104 142; 38 130 142; 31 158 137; 53 183 121; ...
+        viridis   = colour_map([68 1 84; 72 40 120; 62 74 137; 49 104 142; 38 130 142; 31 158 137; 53 183 121; ...
             109 205 89; 180 222 44; 253 231 37] / 255);
         % grid: two rows (sagittal, axial) per subject, three columns (R1, raw eta, smoothed eta)
         figWidth  = 0.75 * style.width.double;                     % three columns at the cell size of the former four
         figHeight = 8.0 * 2.54;
-        fig    = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', [2 2 figWidth figHeight]);
-        left   = 0.065;
-        right  = 0.99;
-        top    = 0.96;
-        bottom = 0.08;
+        fig       = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
+            'Position', [2 2 figWidth figHeight]);
+        % panel area in normalised units, and the cell of one panel
+        left        = 0.065;
+        right       = 0.99;
+        top         = 0.96;
+        bottom      = 0.08;
         cellWidth   = (right - left) / 3;
         cellHeight  = (top - bottom) / 6;
         labels      = {'reference $R_1$', '$\eta$ raw', '$\eta$ smoothed (5 mm)'};
@@ -358,14 +365,17 @@ classdef fig_maps
         for i = 1:3
             subject = subjects{i};
             % reference R1 (model MB) and the raw and smoothed eta maps (er1.eta_spatial.eta_map)
-            maps   = struct('R1', er1.data.read(er1.data.derivative(config, subject, protocol, 'ATR1DB1c')), 'raw', ...
-                er1.data.read(er1.data.output_file(config, subject, protocol, 'etamapRaw', 'Suffix', 'etamap')), ...
+            maps   = struct( ...
+                'R1', er1.data.read(er1.data.derivative(config, subject, protocol, 'ATR1DB1c')), ...
+                'raw', er1.data.read(er1.data.output_file(config, subject, protocol, 'etamapRaw', ...
+                'Suffix', 'etamap')), ...
                 'sm', er1.data.read(er1.data.output_file(config, subject, protocol, 'etamapSmooth5mm', ...
                 'Suffix', 'etamap')));
             % mid-sagittal slice and an axial slice 20 voxels above the centre
             x0     = floor(size(maps.R1, 1) / 2) + 1;
             z0     = floor(size(maps.R1, 3) / 2) + 21;
-            slices = {@(v) rot90(squeeze(v(x0, :, :))), @(v) rot90(v(:, :, z0))};
+            slices = {@(volume) rot90(squeeze(volume(x0, :, :))), @(volume) rot90(volume(:, :, z0))};
+            % per row (slice) and column (map): one panel
             for iRow = 1:2
                 currentSlice = slices{iRow};
                 head         = currentSlice(maps.R1) > 0;
@@ -389,8 +399,8 @@ classdef fig_maps
                             colourLimits = [0.65 1.0];
                             map          = viridis;
                     end
-                    rgb = ind2rgb(round(1 + 255 * min(max((imageData - colourLimits(1)) / diff(colourLimits), 0), ...
-                        1)), map);
+                    scaled = min(max((imageData - colourLimits(1)) / diff(colourLimits), 0), 1);
+                    rgb    = ind2rgb(round(1 + 255 * scaled), map);
                     rgb(repmat(~mask, [1 1 3])) = 1;
                     image(axPanel, rgb);
                     axis(axPanel, 'image', 'off');
@@ -406,13 +416,13 @@ classdef fig_maps
                 end
             end
             % median [IQR] of the smoothed eta per tissue, for the text
-            tissueProbability     = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, subject, protocol, ...
-                n)), 1:3, 'UniformOutput', false);
+            tissueProbability = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, subject, protocol, n)), ...
+                1:3, 'UniformOutput', false);
             masks = {tissueProbability{3} > 0.95, tissueProbability{1} > 0.9, tissueProbability{2} > 0.9};
             names = {'CSF', 'GM', 'WM'};
             row   = strings(1, 3);
             for iTissue = 1:3
-                tissueValues            = double(maps.sm(masks{iTissue} & maps.sm > 0));
+                tissueValues = double(maps.sm(masks{iTissue} & maps.sm > 0));
                 row(iTissue) = sprintf('%s %.3f [%.3f %.3f]', names{iTissue}, median(tissueValues), ...
                     prctile(tissueValues, 25), prctile(tissueValues, 75));
             end
@@ -421,7 +431,7 @@ classdef fig_maps
         % colour bars {window, map, quantity, left edge} and their ticks (numbers and quantity on one baseline)
         bars = {[0 1.6], gray(256), '$R_1$ [s$^{-1}$]', left + 0.5 * cellWidth - 0.09
             [0.65 1.0], viridis, '$\eta$', left + 2 * cellWidth - 0.09};
-        ticks   = {0:0.2:1.6, {'0', '', '0.4', '', '', '', '', '', '1.6'}
+        ticks = {0:0.2:1.6, {'0', '', '0.4', '', '', '', '', '', '1.6'}
             0.65:0.05:1.0, {'0.65', '', '0.75', '', '', '0.9', '', '1'}};
         for k = 1:2
             er1.fig.colour_bar(fig, [bars{k, 4} 0.045 0.18 0.012], bars{k, 2}, bars{k, 1}, bars{k, 3}, style, ...
@@ -519,41 +529,44 @@ classdef fig_maps
                 volumeFolder = fullfile(config.work, 'cat12', subject, sources{k}, 'vol');
                 for j = 1:nRows
                     if j == 1                                  % B1+ used for the correction, in the C600 grid
-                        x             = sliceOf(fullfile(config.work, 'cat12', subject, options.B1Files{k}));
+                        sliceImage    = sliceOf(fullfile(config.work, 'cat12', subject, options.B1Files{k}));
                         displayWindow = options.B1Window;
                         colours       = B1Map;
                     elseif j < nRows
-                        x             = sliceOf(fullfile(volumeFolder, sprintf('R1_%s_ME.nii', protocolNames{j - 1})));
+                        sliceImage    = sliceOf(fullfile(volumeFolder, ...
+                            sprintf('R1_%s_ME.nii', protocolNames{j - 1})));
                         displayWindow = options.Window;
                         colours       = colourMap;
                     else
                         fileName      = fullfile(volumeFolder, sdName);
-                        x             = sliceOf(fileName);
+                        sliceImage    = sliceOf(fileName);
                         displayWindow = options.SDWindow;
                         colours       = sdMap;
                         volumeData    = spm_read_vols(spm_vol(fileName));
                         medians(iColumn) = median(volumeData(isfinite(volumeData)));
                     end
-                    x      = x(rowIndex, columnIndex);
-                    scaled = min(max((x - displayWindow(1)) / diff(displayWindow), 0), 1);
+                    % crop, scale into the window and map to colours; white outside the brain
+                    sliceImage = sliceImage(rowIndex, columnIndex);
+                    scaled     = min(max((sliceImage - displayWindow(1)) / diff(displayWindow), 0), 1);
                     scaled(~isfinite(scaled)) = 0;
-                    rgb             = reshape(colours(1 + round(scaled(:) * (size(colours, 1) - 1)), :), [size(x) 3]);
+                    rgb                         = reshape(colours(1 + round(scaled(:) * (size(colours, 1) - 1)), :), ...
+                        [size(sliceImage) 3]);
                     rgb(repmat(~mask, [1 1 3])) = 1;
                     imageData{j, iColumn}       = rgb;
                 end
             end
         end
         % common panel size: pad every image with white to the largest height and width
-        maxHeight = max(cellfun(@(x) size(x, 1), imageData(:)));
-        maxWidth  = max(cellfun(@(x) size(x, 2), imageData(:)));
+        maxHeight = max(cellfun(@(panelImage) size(panelImage, 1), imageData(:)));
+        maxWidth  = max(cellfun(@(panelImage) size(panelImage, 2), imageData(:)));
         for iImage = 1:numel(imageData)
-            x         = imageData{iImage};
-            [sliceHeight, sliceWidth, ~] = size(x);
-            y         = ones(maxHeight, maxWidth, 3);
-            rowPad    = floor((maxHeight - sliceHeight) / 2);
-            columnPad = floor((maxWidth - sliceWidth) / 2);
-            y(rowPad + (1:sliceHeight), columnPad + (1:sliceWidth), :) = x;
-            imageData{iImage} = y;
+            panelImage                   = imageData{iImage};
+            [sliceHeight, sliceWidth, ~] = size(panelImage);
+            paddedImage                  = ones(maxHeight, maxWidth, 3);
+            rowPad                       = floor((maxHeight - sliceHeight) / 2);
+            columnPad                    = floor((maxWidth - sliceWidth) / 2);
+            paddedImage(rowPad + (1:sliceHeight), columnPad + (1:sliceWidth), :) = panelImage;
+            imageData{iImage} = paddedImage;
         end
         % layout in cm: pairs of columns (two sources) per subject, rows B1+, R1 and SD
         figWidth = style.width.double;
@@ -573,11 +586,13 @@ classdef fig_maps
         xPositions = @(iColumn) leftCm + (iColumn - 1) * cellWidth + floor((iColumn - 1) / 2) * pairGap;
         for iColumn = 1:nColumns
             for j = 1:nRows
+                % bottom of the panel: a gap below the B1+ row and another above the SD row
                 y       = figHeight - headCm - j * imageHeight - gapCm * (j > 1) - gapCm * (j == nRows);
-                axPanel = axes(fig, 'Units', 'centimeters', 'Position', [xPositions(iColumn), y, cellWidth, ...
-                    imageHeight]);
+                axPanel = axes(fig, 'Units', 'centimeters', ...
+                    'Position', [xPositions(iColumn), y, cellWidth, imageHeight]);
                 image(axPanel, imageData{j, iColumn});
                 axis(axPanel, 'image', 'off');
+                % source over the top row (odd columns Sa2RAGE, even MP2RAGE), median under the SD row
                 if j == 1
                     text(axPanel, 0.5, 1.0, sourceLabel{2 - mod(iColumn, 2)}, 'Units', 'normalized', ...
                         'HorizontalAlignment', 'center', 'VerticalAlignment', 'bottom', ...
@@ -597,8 +612,8 @@ classdef fig_maps
         end
         % subject name over each pair of columns, underlined
         for iSubject = 1:nSubjects
-            axPanel = axes(fig, 'Units', 'centimeters', 'Position', [xPositions(2 * iSubject - 1), ...
-                figHeight - 0.45, 2 * cellWidth, 0.4], ...
+            axPanel = axes(fig, 'Units', 'centimeters', ...
+                'Position', [xPositions(2 * iSubject - 1), figHeight - 0.45, 2 * cellWidth, 0.4], ...
                 'Visible', 'off');
             text(axPanel, 0.5, 0.5, options.Subjects{iSubject}, 'Units', 'normalized', ...
                 'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, ...
@@ -609,16 +624,11 @@ classdef fig_maps
         % colour bars under the first three pairs: B1+, R1 and SD (the smoothing FWHM goes in the caption)
         cellWidthNormalised = cellWidth / figWidth;
         er1.fig.colour_bar(fig, [xPositions(1) / figWidth + 0.1 * cellWidthNormalised, barY / figHeight, ...
-            1.8 * cellWidthNormalised, 0.2 / figHeight], B1Map, ...
-            options.B1Window, '$B_1^+$', style);
+            1.8 * cellWidthNormalised, 0.2 / figHeight], B1Map, options.B1Window, '$B_1^+$', style);
         er1.fig.colour_bar(fig, [xPositions(3) / figWidth + 0.05 * cellWidthNormalised, barY / figHeight, ...
-            1.9 * cellWidthNormalised, 0.2 / figHeight], colourMap, ...
-            options.Window, ...
-            '$R_1$ [s$^{-1}$]', style);
-        % SD bar: the smoothing FWHM goes in the caption
+            1.9 * cellWidthNormalised, 0.2 / figHeight], colourMap, options.Window, '$R_1$ [s$^{-1}$]', style);
         er1.fig.colour_bar(fig, [xPositions(5) / figWidth + 0.1 * cellWidthNormalised, barY / figHeight, ...
-            1.8 * cellWidthNormalised, 0.2 / figHeight], sdMap, ...
-            options.SDWindow, 'SD [s$^{-1}$]', style);
+            1.8 * cellWidthNormalised, 0.2 / figHeight], sdMap, options.SDWindow, 'SD [s$^{-1}$]', style);
         fprintf('%s: %.1f x %.1f cm; median SD %s\n', options.Name, figWidth, figHeight, sprintf('%.4f ', medians));
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
         close(fig);
@@ -689,11 +699,12 @@ classdef fig_maps
                 end
             end
             set(axPanel, 'XLim', [-110 110], 'YLim', [0.78 1.10], 'XTick', -100:50:100, 'YTick', 0.8:0.05:1.1);
-            y = '';
+            % y label on the left panel only
+            yLabel = '';
             if k == 1
-                y = 'flip-angle scale $k$ relative to Sa2RAGE $B_1^+$';
+                yLabel = 'flip-angle scale $k$ relative to Sa2RAGE $B_1^+$';
             end
-            commonStyle.labels(axPanel, 'position from FOV centre [mm]', y, '');
+            commonStyle.labels(axPanel, 'position from FOV centre [mm]', yLabel, '');
             axPanel.XTickLabel = compose('$%d$', axPanel.XTick);
             if k == 2
                 axPanel.YTickLabel = {};
@@ -750,6 +761,7 @@ for i = 1:nColumns
         y         = figHeight - headCm - imageHeight - (j - 1) * pitch * imageHeight;
         axPanel   = axes(fig, 'Units', 'centimeters', 'Position', [leftCm + (i - 1) * cellCm, y, cellCm, imageHeight]);
         imageTile = imageData{i, j};
+        % near-white pixels transparent, so that the overlapping rows do not hide each other
         image(axPanel, imageTile, 'AlphaData', double(~all(imageTile >= 250, 3)));
         axis(axPanel, 'image', 'off');
         if j == 1
@@ -768,16 +780,14 @@ cellWidth = cellCm / figWidth;
 r1_colour_bar(fig, [left + 0.25 * cellWidth, 0.55 / figHeight, 2.5 * cellWidth, 0.2 / figHeight], colourMap, ...
     options.Window, style);
 er1.fig.colour_bar(fig, [left + 3.25 * cellWidth, 0.55 / figHeight, 1.5 * cellWidth, 0.2 / figHeight], sdMap, ...
-    options.SDWindow, ...
-    'SD [s$^{-1}$]', style);
+    options.SDWindow, 'SD [s$^{-1}$]', style);
 fprintf('%s: %.1f x %.1f cm\n', options.Name, figWidth, figHeight);
 er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
 close(fig);
 end
 
 function mask = read_mask(fileName)
-% CAT/FreeSurfer curvature-format mask (1 = cortex, 0 = medial wall)
-% template cortex mask (FreeSurfer format, or text)
+% Template cortex mask, FreeSurfer curvature format or text (1 = cortex, 0 = medial wall).
 try
     mask = cat_io_FreeSurfer('read_surf_data', fileName);
 catch
@@ -792,42 +802,47 @@ nonwhite    = any(picture < 250, 3);
 rowIndex    = find(any(nonwhite, 2));
 columnIndex = find(any(nonwhite, 1));
 pad         = 4;
-picture     = picture(max(rowIndex(1) - pad, 1):min(rowIndex(end) + pad, end), max(columnIndex(1) - pad, ...
-    1):min(columnIndex(end) + pad, end), :);
+picture     = picture(max(rowIndex(1) - pad, 1):min(rowIndex(end) + pad, end), ...
+    max(columnIndex(1) - pad, 1):min(columnIndex(end) + pad, end), :);
 end
 
 function iSlice = midline_index(R1Volume, labelFile, midlineDistance)
-% sagittal index whose brain voxels lie at median signed distance dist [mm] from the midsagittal plane; the plane
-% x = a + b y + c z is fitted to the midpoints between the left and right cortical labels (odd/even 100-207) of each
-% (j, k) column of the grid
-labelHeader        = spm_vol(labelFile);
+% Sagittal index whose brain voxels lie at the median signed distance midlineDistance [mm] from the midsagittal
+% plane. The plane x = a + b y + c z is fitted to the midpoints between the left and right cortical labels (odd/even
+% 100-207) of each (j, k) column of the grid.
+labelHeader = spm_vol(labelFile);
 assert(isequal(labelHeader.dim, R1Volume.dim), 'label grid differs');
 labelVolume      = spm_read_vols(labelHeader);
 labelValues      = labelVolume(:);
+% world coordinates of every voxel; key numbers the (j, k) columns along x
 [i, j, k]        = ndgrid(1:R1Volume.dim(1), 1:R1Volume.dim(2), 1:R1Volume.dim(3));
 worldCoordinates = R1Volume.mat(1:3, :) * [i(:) j(:) k(:) ones(numel(i), 1)]';
-x          = worldCoordinates(1, :)';
-key        = sub2ind(R1Volume.dim(2:3), j(:), k(:));
-leftLabel  = ismember(labelValues, 101:2:207);
-rightLabel = ismember(labelValues, 100:2:207);
-xLeft      = accumarray(key(leftLabel), x(leftLabel), [prod(R1Volume.dim(2:3)) 1], @max, NaN);
-xRight     = accumarray(key(rightLabel), x(rightLabel), [prod(R1Volume.dim(2:3)) 1], @min, NaN);
-isValid    = isfinite(xLeft) & isfinite(xRight) & xRight > xLeft & xRight - xLeft < 15;
+x                = worldCoordinates(1, :)';
+key              = sub2ind(R1Volume.dim(2:3), j(:), k(:));
+% per column: the right-most x of the left cortex and the left-most x of the right cortex, where they are close
+leftLabel        = ismember(labelValues, 101:2:207);
+rightLabel       = ismember(labelValues, 100:2:207);
+xLeft            = accumarray(key(leftLabel), x(leftLabel), [prod(R1Volume.dim(2:3)) 1], @max, NaN);
+xRight           = accumarray(key(rightLabel), x(rightLabel), [prod(R1Volume.dim(2:3)) 1], @min, NaN);
+isValid          = isfinite(xLeft) & isfinite(xRight) & xRight > xLeft & xRight - xLeft < 15;
+% least-squares plane through the midpoints of those columns
 [jVoxel, kVoxel]  = ind2sub(R1Volume.dim(2:3), find(isValid));
 worldJK           = R1Volume.mat(1:3, :) * [ones(numel(jVoxel), 1) jVoxel kVoxel ones(numel(jVoxel), 1)]';
-planeCoefficients = [ones(numel(jVoxel), 1) worldJK(2, :)' worldJK(3, :)'] \ ((xLeft(isValid) + xRight(isValid)) / 2);
+planeCoefficients = [ones(numel(jVoxel), 1) worldJK(2, :)' worldJK(3, :)'] ...
+    \ ((xLeft(isValid) + xRight(isValid)) / 2);
+% signed distance of every brain voxel from the plane; its median per sagittal slice; the closest slice
 brain             = labelValues > 0;
 iVoxel            = i(:);
-distance          = x - (planeCoefficients(1) + planeCoefficients(2) * worldCoordinates(2, ...
-    :)' + planeCoefficients(3) * worldCoordinates(3, :)');
+distance          = x - (planeCoefficients(1) + planeCoefficients(2) * worldCoordinates(2, :)' ...
+    + planeCoefficients(3) * worldCoordinates(3, :)');
 distanceMedian = accumarray(iVoxel(brain), distance(brain), [R1Volume.dim(1) 1], @median, NaN);
 [~, iSlice]    = min(abs(distanceMedian - midlineDistance));
 end
 
 function map = colour_map(anchors)
 % 256-entry colour map interpolated linearly between anchor colours (viridis of matplotlib, approximated).
-x   = linspace(0, 1, size(anchors, 1));
-map = interp1(x, anchors, linspace(0, 1, 256));
+anchorPositions = linspace(0, 1, size(anchors, 1));
+map             = interp1(anchorPositions, anchors, linspace(0, 1, 256));
 end
 
 function sliceImage = slice_x(fileName, iSlice)
@@ -839,7 +854,7 @@ end
 function r1_colour_bar(fig, position, colourMap, displayWindow, style)
 % R1 colour bar of the cortex figures: numbers every 0.05 s^-1 and at the ends; the two middle numbers give way to
 % the quantity, which is written on the same baseline
-tickValues   = uniquetol([displayWindow(1), ceil(displayWindow(1) * 20 - 1e-9) / 20:0.05:displayWindow(2) + 1e-9, ...
+tickValues = uniquetol([displayWindow(1), ceil(displayWindow(1) * 20 - 1e-9) / 20:0.05:displayWindow(2) + 1e-9, ...
     displayWindow(2)], 1e-6);
 labels = compose('%g', tickValues);
 labels(abs(tickValues - mean(displayWindow)) < 0.12 * diff(displayWindow) & tickValues ~= displayWindow(1) ...

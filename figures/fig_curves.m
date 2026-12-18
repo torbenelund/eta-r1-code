@@ -48,9 +48,11 @@ classdef fig_curves
         axHeight  = (0.905 - 0.075) / (2 + 0.80);
         axLeft    = 0.07 + (0:2) * axWidth * 1.25;
         axBottom  = [0.905 - axHeight, 0.075];
-        fig   = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', [2 2 figWidth figHeight]);
-        panel = 'abcdef';
+        fig       = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
+            'Position', [2 2 figWidth figHeight]);
+        panel     = 'abcdef';
         for iRow = 1:2
+            % the protocols of this row, in the order of rows{iRow, 1}
             protocolSet = er1.config.protocols(config, 'Session', rows{iRow, 2});
             [~, order]  = ismember(rows{iRow, 1}, {protocolSet.name});
             protocolSet = protocolSet(order);
@@ -60,6 +62,7 @@ classdef fig_curves
             for k = 1:numel(protocolSet)
                 protocol = protocolSet(k);
                 sequence = protocol_sequence(protocol);
+                % signal(R1, eta) at B1+ = 1; lookup(ATR, eta): R1 from a look-up table built at that eta
                 signal   = @(R1Value, eta) atr.model.signal(sequence, R1Value, 'Eta', eta);
                 lookup   = @(atrValue, eta) apply(atr.model.lookup_table(signal(R1LookupTable, eta), ...
                     R1LookupTable), atrValue);
@@ -72,11 +75,11 @@ classdef fig_curves
             folds        = zeros(0, 2);
             % axes with the tissue ranges shaded and labelled
             for iColumn = 1:3
-                axPanel        = axes(fig, 'Units', 'normalized', ...
+                axPanel     = axes(fig, 'Units', 'normalized', ...
                     'Position', [axLeft(iColumn) axBottom(iRow) axWidth axHeight]);
                 ax(iColumn) = axPanel;
                 hold(axPanel, 'on');
-                columnLimits       = panelLimits{iColumn};
+                columnLimits = panelLimits{iColumn};
                 for iTissue = 1:3
                     tissueRange = tissueRanges.(tissueNames{iTissue});
                     patch(axPanel, tissueRange([1 2 2 1]), columnLimits([1 1 2 2]), ...
@@ -108,6 +111,7 @@ classdef fig_curves
                 for B1 = [0.9 1.1 1.0]
                     signals = atr.model.signal(protocol_sequence(protocol), R1, 'B1', B1, 'Eta', eta0);
                     [uni, ~, atrValue] = atr.model.contrasts(signals(:, 1), signals(:, 2));
+                    % break the ATR line where it wraps from +0.5 to -0.5
                     atrValue([false; abs(diff(atrValue)) > 0.5]) = NaN;
                     if B1 == 1
                         lineStyle = '-';
@@ -120,9 +124,9 @@ classdef fig_curves
                     plot(ax(2), R1, atrValue, lineStyle, 'Color', colour, 'LineWidth', lineWidth);
                     if B1 == 1
                         turningIndices = er1.util.turning_points(uni);
+                        % UNI folds: the R1 where UNI turns (one UNI value, two R1)
                         plot(ax(1), R1(turningIndices), uni(turningIndices), 'o', 'MarkerSize', 3.6, ...
-                            'MarkerFaceColor', 'w', ...
-                            'MarkerEdgeColor', colour, 'LineWidth', 1.0);
+                            'MarkerFaceColor', 'w', 'MarkerEdgeColor', colour, 'LineWidth', 1.0);
                         folds = [folds; R1(turningIndices), repmat(k, numel(turningIndices), 1)]; %#ok<AGROW>
                     end
                 end
@@ -159,10 +163,11 @@ classdef fig_curves
                 'Interpreter', style.interpreter);
             % one legend for both rows, in one line between them: 0.9 and 0.6 mm share colour by letter
             if iRow == 2
-                columns     = {'#6a3fb5', '#b8860b', '#c2185b', '#00897b', '#e65100'};
-                lineHandles = gobjects(1, 7);
+                % invisible (NaN) lines give the legend entries: the protocol colours, B1+ 0.9/1.1 and the folds
+                legendColours = {'#6a3fb5', '#b8860b', '#c2185b', '#00897b', '#e65100'};
+                lineHandles   = gobjects(1, 7);
                 for k = 1:5
-                    lineHandles(k) = plot(ax(3), NaN, NaN, '-', 'Color', er1.fig.hex_to_rgb(columns{k}), ...
+                    lineHandles(k) = plot(ax(3), NaN, NaN, '-', 'Color', er1.fig.hex_to_rgb(legendColours{k}), ...
                         'LineWidth', 1.1);
                 end
                 lineHandles(6) = plot(ax(3), NaN, NaN, ':', 'Color', [0.4 0.4 0.4], 'LineWidth', 0.7);
@@ -171,12 +176,12 @@ classdef fig_curves
                 labels = {'A$_{900}$, A$_{600}$', 'B$_{900}$, B$_{600}$', 'C$_{900}$, C$_{600}$', 'D$_{900}$', ...
                     'E$_{900}$', '$B_1^+$ = 0.9, 1.1', 'UNI fold'};
                 legendHandle = legend(ax(3), lineHandles, labels, 'Orientation', 'horizontal', 'NumColumns', 7, ...
-                    'Box', 'off', ...
-                    'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'AutoUpdate', 'off');
+                    'Box', 'off', 'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, ...
+                    'AutoUpdate', 'off');
                 legendHandle.ItemTokenSize = [18 10];
                 legendHandle.Units         = 'normalized';
                 % between the x labels of row 1 and the titles of row 2
-                yMiddle             = (axBottom(1) - 0.075 + axBottom(2) + axHeight + 0.085) / 2;
+                yMiddle                    = (axBottom(1) - 0.075 + axBottom(2) + axHeight + 0.085) / 2;
                 legendHandle.Position(1:2) = [0.5 - legendHandle.Position(3) / 2, ...
                     yMiddle - legendHandle.Position(4) / 2];
             end
@@ -278,9 +283,11 @@ classdef fig_curves
         cellWidth  = (right - left) / (2.5 + 0.55 + 0.14);   % room for the tissue names and the SD column
         gapWidth   = 0.30 * cellWidth;
         widths     = [1.75 1] * cellWidth;
-        fig      = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', [2 2 figWidth figHeight]);
+        fig        = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
+            'Position', [2 2 figWidth figHeight]);
         % one row per model: (a-c) R1 histograms of one subject, (d-f) tissue medians of all subjects
         for i = 1:nModels
+            % the two axes of this row; then the density of every protocol, normalised to area 1
             y0      = top - i * cellHeight - (i - 1) * gapHeight;
             axLeft  = axes(fig, 'Units', 'normalized', 'Position', [left y0 widths(1) cellHeight]);
             axRight = axes(fig, 'Units', 'normalized', ...
@@ -313,8 +320,7 @@ classdef fig_curves
             for iTissueRange = 1:3
                 tissueRange = tissueRanges.(tissueNames{iTissueRange});
                 patch(axLeft, tissueRange([1 2 2 1]), yLimits([1 1 2 2]), style.tissue.(tissueNames{iTissueRange}), ...
-                    'FaceAlpha', 0.45, ...
-                    'EdgeColor', 'none');
+                    'FaceAlpha', 0.45, 'EdgeColor', 'none');
                 if i == 1
                     text(axLeft, mean(tissueRange), yLimits(1) + 0.995 * diff(yLimits), tissueNames{iTissueRange}, ...
                         'FontSize', style.fontSize.base, 'Color', [0.35 0.35 0.35], 'HorizontalAlignment', 'center', ...
@@ -330,10 +336,10 @@ classdef fig_curves
             er1.fig.draw_frame(axLeft, 'LineWidth', style.axesLineWidth, 'Colour', ink);
             axLeft.YTickLabel = arrayfun(@(v) sprintf('$%g$', v), yTicks, 'UniformOutput', false);
             axLeft.XTickLabel = {'$0.5$', '$1.0$', '$1.5$'};
+            % minor ticks every 0.1 s^-1, drawn by hand below the axis (1.4 pt long, in data units)
             minorLength       = 1.4 / (cellHeight * figHeight / 2.54 * 72) * diff(yLimits);
-            % minor ticks every 0.1 s^-1, drawn by hand below the axis
-            for x = setdiff(round(0.1:0.1:1.5, 1), [0.5 1.0 1.5])
-                plot(axLeft, [x x], yLimits(1) - [0 minorLength], '-', 'Color', ink, 'LineWidth', 0.4, ...
+            for xTick = setdiff(round(0.1:0.1:1.5, 1), [0.5 1.0 1.5])
+                plot(axLeft, [xTick xTick], yLimits(1) - [0 minorLength], '-', 'Color', ink, 'LineWidth', 0.4, ...
                     'Clipping', 'off');
             end
             ylabel(axLeft, 'density [s]', 'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, ...
@@ -356,8 +362,10 @@ classdef fig_curves
             % per tissue and subject: range over the protocols, each protocol's median and the SD [10^-3 s^-1]
             for iTissue = 1:3
                 for iSubject = 1:3
+                    % row y0: tissues four rows apart, subjects one row apart
                     sessionMedians  = numbers.medians.(matlab.lang.makeValidName(subjects{iSubject})).(sessionKey);
-                    protocolMedians = cellfun(@(n) sessionMedians.(n).(model).(tissues{iTissue}), names);
+                    protocolMedians = cellfun(@(protocolName) ...
+                        sessionMedians.(protocolName).(model).(tissues{iTissue}), names);
                     y0              = -((iTissue - 1) * 4 + (iSubject - 1));
                     plot(axRight, [min(protocolMedians) max(protocolMedians)] - mean(protocolMedians), [y0 y0], ...
                         '-', 'Color', [0.6 0.6 0.6], 'LineWidth', 0.8);
@@ -367,9 +375,8 @@ classdef fig_curves
                             subjectMarker{iSubject}, 'LineWidth', 0.7);
                     end
                     text(axRight, 0.113, y0, sprintf('%.0f', std(protocolMedians) * 1e3), ...
-                        'HorizontalAlignment', 'center', ...
-                        'Clipping', 'off', 'VerticalAlignment', 'middle', 'FontSize', style.fontSize.tick, ...
-                        'Color', muted, 'Interpreter', style.interpreter);
+                        'HorizontalAlignment', 'center', 'Clipping', 'off', 'VerticalAlignment', 'middle', ...
+                        'FontSize', style.fontSize.tick, 'Color', muted, 'Interpreter', style.interpreter);
                 end
                 text(axRight, -0.11, -((iTissue - 1) * 4 + 1), tissues{iTissue}, 'Interpreter', style.interpreter, ...
                     'FontSize', style.fontSize.base, 'Color', ink, 'HorizontalAlignment', 'right', ...
@@ -401,8 +408,8 @@ classdef fig_curves
                 'VerticalAlignment', 'bottom', 'HorizontalAlignment', 'right', 'Clipping', 'off');
         end
         % legend across the top
-        overlay = axes(fig, 'Units', 'normalized', 'Position', [0 top 1 1 - top], 'Visible', 'off', 'XLim', [0 1], ...
-            'YLim', [0 1]);
+        overlay = axes(fig, 'Units', 'normalized', 'Position', [0 top 1 1 - top], 'Visible', 'off', ...
+            'XLim', [0 1], 'YLim', [0 1]);
         hold(overlay, 'on');
         % protocol keys, one slot each, then the subject symbols
         nProtocols = numel(names);
@@ -424,8 +431,7 @@ classdef fig_curves
         xSlot = max(x0 + nProtocols * slot, textHandle.Extent(1) + textHandle.Extent(3) + 0.03);
         for iSubject = 1:3
             plot(overlay, xSlot + 0.003 + (iSubject - 1) * 0.013, 0.55, subjectMarker{iSubject}, 'Color', ink, ...
-                'MarkerFaceColor', 'w', ...
-                'MarkerSize', 4);
+                'MarkerFaceColor', 'w', 'MarkerSize', 4);
         end
         text(overlay, xSlot + 0.040, 0.55, 'subject 1--3', 'Interpreter', style.interpreter, ...
             'FontSize', style.fontSize.base, 'Color', ink, 'VerticalAlignment', 'middle');
@@ -480,37 +486,37 @@ classdef fig_curves
             'Position', [2 2 style.width.double heightIn * 2.54]);
         axLeft   = axes(fig, 'Units', 'normalized', 'Position', [0.075 0.19 0.40 0.70]);
         hold(axLeft, 'on');
-        axRight   = axes(fig, 'Units', 'normalized', 'Position', [0.585 0.19 0.29 0.70]);
+        axRight  = axes(fig, 'Units', 'normalized', 'Position', [0.585 0.19 0.29 0.70]);
         hold(axRight, 'on');
 
         % (a) eta against B1+, GM and WM in one panel
-        tissues     = cellstr(vsB1Results.tissues(:)');                % GM, WM (and CSF when scanned)
-        nTissue     = numel(tissues);
-        smoothLines = cell(nTissue, 3);
-        pooled   = cell(1, nTissue);                               % bin eta and voxel counts per tissue, all subjects
+        tissues      = cellstr(vsB1Results.tissues(:)');                % GM, WM (and CSF when scanned)
+        nTissue      = numel(tissues);
+        smoothLines  = cell(nTissue, 3);                                % {B1+, eta} of the smoothed curve
+        pooled       = cell(1, nTissue);                        % bin eta and voxel counts per tissue, all subjects
         tissueMedian = zeros(1, nTissue);
         textHandle   = gobjects(1, nTissue);                            % tissue labels (grid lines stop before them)
         for i = 1:nTissue
             colour = commonStyle.tissue.(tissues{i});
             for iSubject = 1:3
-                % bins with enough voxels; weighted Gaussian mean
-                [B1Smooth, etaSmooth, x, y, binWeight] = er1.util.eta_vs_b1_smooth(vsB1Results, iSubject, i, ...
-                    vsB1Parameters);
-                pooled{i}           = [pooled{i}; y(:) binWeight(:)];
-                if isempty(x)
+                % bins with enough voxels (B1+ bin centres, best eta, voxel count); weighted Gaussian mean
+                [B1Smooth, etaSmooth, B1Bins, etaBins, binWeight] = er1.util.eta_vs_b1_smooth(vsB1Results, ...
+                    iSubject, i, vsB1Parameters);
+                pooled{i} = [pooled{i}; etaBins(:) binWeight(:)];
+                if isempty(B1Bins)
                     continue
                 end
                 if options.Smooth                               % points small, one smooth grey line per subject on top
                     if options.Points
-                        plot(axLeft, x, y, commonStyle.subMarker{iSubject}, 'Color', [colour 0.6], ...
+                        plot(axLeft, B1Bins, etaBins, commonStyle.subMarker{iSubject}, 'Color', [colour 0.6], ...
                             'MarkerSize', 2.2, 'LineWidth', 0.5);
                     end
                     smoothLines{i, iSubject} = {B1Smooth, etaSmooth};
                 else
-                    plot(axLeft, x, y, '-', 'Color', [colour 0.5], 'LineWidth', 0.7);
-                    plot(axLeft, x, y, commonStyle.subMarker{iSubject}, 'Color', colour, 'MarkerFaceColor', 'w', ...
-                        'MarkerSize', 3.2, ...
-                        'LineWidth', 0.7);
+                    % points joined by a line, no smoothing
+                    plot(axLeft, B1Bins, etaBins, '-', 'Color', [colour 0.5], 'LineWidth', 0.7);
+                    plot(axLeft, B1Bins, etaBins, commonStyle.subMarker{iSubject}, 'Color', colour, ...
+                        'MarkerFaceColor', 'w', 'MarkerSize', 3.2, 'LineWidth', 0.7);
                 end
             end
             % tissue median: voxel-weighted median of the bin eta over all subjects; label at the right edge
@@ -536,10 +542,12 @@ classdef fig_curves
         axLeft.XTickLabel = compose('$%.1f$', axLeft.XTick);
         axLeft.YTickLabel = compose('$%.2f$', axLeft.YTick);
         if ~options.Points                                  % curves only: one horizontal key at the bottom (lines only)
-            yTop = max([0.98; cellfun(@(v) max(v{2}), smoothLines(~cellfun(@isempty, smoothLines))) + 0.015]);
+            % room above the highest smoothed curve
+            drawn = smoothLines(~cellfun(@isempty, smoothLines));
+            yTop  = max([0.98; cellfun(@(curve) max(curve{2}), drawn) + 0.015]);
             set(axLeft, 'YLim', [0.75 yTop]);
-            axKey = axes(fig, 'Units', 'normalized', 'Position', axLeft.Position, 'Visible', 'off', 'XLim', [0 1], ...
-                'YLim', [0 1]);
+            axKey = axes(fig, 'Units', 'normalized', 'Position', axLeft.Position, 'Visible', 'off', ...
+                'XLim', [0 1], 'YLim', [0 1]);
             hold(axKey, 'on');
             xKey = 0.03;
             yKey = 0.07;
@@ -554,7 +562,9 @@ classdef fig_curves
         % with the points: subject key in the top left
         entry = struct('label', 'subject 1--3', 'lineSpec', '-', 'props', {{'Color', 'none', 'Tag', 'subjects'}});
         if options.Points
-            axLegend  = er1.fig.manual_legend(axLeft, [0 0.17], 'northwest', entry, 'FontSize', style.fontSize.base);
+            % a key line without colour; the three subject symbols are drawn on it
+            axLegend       = er1.fig.manual_legend(axLeft, [0 0.17], 'northwest', entry, ...
+                'FontSize', style.fontSize.base);
             subjectHandles = findobj(axLegend, 'Tag', 'subjects');
             xMarks         = linspace(subjectHandles.XData(1), subjectHandles.XData(2), 3);
             for iSubject = 1:3
@@ -571,8 +581,7 @@ classdef fig_curves
         axLeft.YGrid      = 'off';                                 % horizontal grid lines end before the tissue labels
         for i = 1:nTissue
             guideLine = plot(axLeft, [axLeft.XLim(1), textHandle(i).Extent(1) - 0.012], tissueMedian(i) * [1 1], ...
-                '-', 'Color', commonStyle.grid, ...
-                'LineWidth', 0.5);
+                '-', 'Color', commonStyle.grid, 'LineWidth', 0.5);
             uistack(guideLine, 'bottom');
         end
         fprintf('fig_b1_pulse: tissue median eta GM %.3f, WM %.3f\n', tissueMedian(1), tissueMedian(2));
@@ -580,31 +589,32 @@ classdef fig_curves
             'VerticalAlignment', 'bottom', 'Interpreter', style.interpreter);
 
         % (b) C900 Normal - Fast, rotated: one row per model and tissue
-        models        = {'M0', 'MB', 'ME'};
-        markerHandles = gobjects(1, 3);
-        modelLabel    = {'$B^+_{1,\mathrm{nom}}$, $\eta_{96}$', '$B^+_{1,\mathrm{corr}}$, $\eta_{96}$', ...
+        models            = {'M0', 'MB', 'ME'};
+        modelLabelHandles = gobjects(1, 3);
+        modelLabel        = {'$B^+_{1,\mathrm{nom}}$, $\eta_{96}$', '$B^+_{1,\mathrm{corr}}$, $\eta_{96}$', ...
             '$B^+_{1,\mathrm{corr}}$, $\eta_{R_1}$'};
         tissueOrder = {'CSF', 'GM', 'WM'};
         plot(axRight, [0 0], [-10.8 0.8], '-', 'Color', commonStyle.muted, 'LineWidth', 0.6);
         % per model, tissue and subject: Normal minus Fast median of C900 [10^-3 s^-1]
-        for iMarker = 1:3
+        for iModel = 1:3
             for iTissue = 1:3
-                y0 = -((iMarker - 1) * 4 + (iTissue - 1));
+                % row y0: models four rows apart, tissues one row apart
+                y0 = -((iModel - 1) * 4 + (iTissue - 1));
                 for iSubject = 1:3
                     session1Median   = numbers.medians.(sprintf('sub_%02d', iSubject)).ses1;
-                    normalDifference = session1Median.C900Normal.(models{iMarker}).(tissueOrder{iTissue}) ...
-                        - session1Median.C900.(models{iMarker}).(tissueOrder{iTissue});
+                    normalDifference = session1Median.C900Normal.(models{iModel}).(tissueOrder{iTissue}) ...
+                        - session1Median.C900.(models{iModel}).(tissueOrder{iTissue});
                     scatter(axRight, normalDifference * 1e3, y0, 14, commonStyle.tissue.(tissueOrder{iTissue}), ...
                         commonStyle.subMarker{iSubject}, 'LineWidth', 0.7);
                 end
                 text(axRight, -12.4, y0, tissueOrder{iTissue}, 'Color', commonStyle.tissue.(tissueOrder{iTissue}), ...
-                    'FontSize', style.fontSize.tick, ...
-                    'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter);
+                    'FontSize', style.fontSize.tick, 'HorizontalAlignment', 'right', ...
+                    'VerticalAlignment', 'middle', 'Interpreter', style.interpreter);
             end
-            markerHandles(iMarker) = text(axRight, 5.7, -((iMarker - 1) * 4 + 1), modelLabel{iMarker}, 'Color', ink, ...
-                'FontSize', style.fontSize.base, ...
-                'HorizontalAlignment', 'left', 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, ...
-                'Clipping', 'off');
+            % model label at the right of its three rows
+            modelLabelHandles(iModel) = text(axRight, 5.7, -((iModel - 1) * 4 + 1), modelLabel{iModel}, ...
+                'Color', ink, 'FontSize', style.fontSize.base, 'HorizontalAlignment', 'left', ...
+                'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, 'Clipping', 'off');
         end
         commonStyle.labels(axRight, 'C$_{900}$ Normal $-$ Fast [$10^{-3}$ s$^{-1}$]', '', '');
         set(axRight, 'XLim', [-12 5], 'YLim', [-10.8 0.8], 'XTick', -10:5:5, 'YTick', [], 'YGrid', 'off', ...
@@ -613,7 +623,8 @@ classdef fig_curves
         % grid lines at -10 and -5 only (none at the right edge)
         axRight.XGrid      = 'off';
         for xGuide = [-10 -5]
-            guideLine = plot(axRight, [xGuide xGuide], axRight.YLim, '-', 'Color', commonStyle.grid, 'LineWidth', 0.5);
+            guideLine = plot(axRight, [xGuide xGuide], axRight.YLim, '-', 'Color', commonStyle.grid, ...
+                'LineWidth', 0.5);
             uistack(guideLine, 'bottom');
         end
         text(axRight, -0.17, 1.02, '(b)', 'Units', 'normalized', 'FontSize', style.fontSize.title, 'Color', ink, ...
@@ -624,12 +635,11 @@ classdef fig_curves
                 'XLim', [0 1], 'YLim', [0 1], 'Clipping', 'off');
             hold(axOverlay, 'on');
             % column key, left-aligned with the model labels
-            xKey = (markerHandles(1).Extent(1) - axRight.XLim(1)) / diff(axRight.XLim);
+            xKey = (modelLabelHandles(1).Extent(1) - axRight.XLim(1)) / diff(axRight.XLim);
             for iSubject = 1:3
                 yKey = 1.08 - (iSubject - 1) * 0.065;
                 plot(axOverlay, xKey + 0.012, yKey, commonStyle.subMarker{iSubject}, 'Color', commonStyle.muted, ...
-                    'MarkerFaceColor', 'w', ...
-                    'MarkerSize', 3.5, 'LineWidth', 0.7, 'Clipping', 'off');
+                    'MarkerFaceColor', 'w', 'MarkerSize', 3.5, 'LineWidth', 0.7, 'Clipping', 'off');
                 text(axOverlay, xKey + 0.045, yKey, sprintf('subject %d', iSubject), ...
                     'FontSize', style.fontSize.base, 'Color', ink, 'VerticalAlignment', 'middle', ...
                     'Interpreter', style.interpreter, 'Clipping', 'off');
@@ -671,7 +681,7 @@ classdef fig_curves
         style       = er1.fig.style();
         commonStyle = er1.fig.common(style);
         % GM and WM medians of the five protocols over the eta grid (er1.eta_checks.eta_sweep, sub-02)
-        sweepTable  = readtable(fullfile(config.work, 'results', 'atr_eta_sweep_ses-1_sub-02.csv'), ...
+        sweepTable = readtable(fullfile(config.work, 'results', 'atr_eta_sweep_ses-1_sub-02.csv'), ...
             'TextType', 'string', 'Delimiter', ',', 'VariableNamingRule', 'preserve');
         names     = {'A900', 'B900', 'C900', 'D900', 'E900'};
         protocols = er1.config.protocols(config, 'Session', 'ses-1');
@@ -680,16 +690,17 @@ classdef fig_curves
         ax        = commonStyle.row_axes(fig, [1 1 1], [0.075 0.99 0.17 0.9], 0.38);
         gmMedians = [];
         wmMedians = [];
+        % (a, b) one curve per protocol; gmMedians and wmMedians collect them as columns (eta x protocol)
         for k = 1:numel(names)
-            rows   = sweepTable(sweepTable.protocol == names{k}, :);
-            colour = er1.fig.hex_to_rgb(protocols(strcmp({protocols.name}, names{k})).colour);
-            plot(ax(1), rows.eta, rows.gm_median, '-s', 'MarkerSize', 2.4, 'Color', colour, ...
+            protocolRows = sweepTable(sweepTable.protocol == names{k}, :);
+            colour       = er1.fig.hex_to_rgb(protocols(strcmp({protocols.name}, names{k})).colour);
+            plot(ax(1), protocolRows.eta, protocolRows.gm_median, '-s', 'MarkerSize', 2.4, 'Color', colour, ...
                 'MarkerFaceColor', colour, 'LineWidth', 0.9);
-            plot(ax(2), rows.eta, rows.wm_median, '-s', 'MarkerSize', 2.4, 'Color', colour, ...
+            plot(ax(2), protocolRows.eta, protocolRows.wm_median, '-s', 'MarkerSize', 2.4, 'Color', colour, ...
                 'MarkerFaceColor', colour, 'LineWidth', 0.9);
-            gmMedians = [gmMedians rows.gm_median]; %#ok<AGROW>
-            wmMedians = [wmMedians rows.wm_median]; %#ok<AGROW>
-            etaValues = rows.eta;
+            gmMedians = [gmMedians protocolRows.gm_median]; %#ok<AGROW>
+            wmMedians = [wmMedians protocolRows.wm_median]; %#ok<AGROW>
+            etaValues = protocolRows.eta;
         end
         % (c) SD over the protocols against eta
         tissues    = {'GM', 'WM'};
@@ -699,22 +710,23 @@ classdef fig_curves
         for iTissue = 1:2
             % parabola fitted to SD^2 at five points: the minimum and two on each side; eta at its vertex
             [~, iMin]           = min(sdTissue{iTissue});
-            j                   = max(1, min(numel(etaValues) - 4, iMin - 2)) + (0:4);
-            parabola            = polyfit(etaValues(j), sdTissue{iTissue}(j) .^ 2, 2);
+            fitPoints           = max(1, min(numel(etaValues) - 4, iMin - 2)) + (0:4);
+            parabola            = polyfit(etaValues(fitPoints), sdTissue{iTissue}(fitPoints) .^ 2, 2);
             etaMinimum(iTissue) = -parabola(2) / (2 * parabola(1));
             % one curve: straight segments between the grid points, the parabola over its five points (least
             % squares, so the joins are nearly but not exactly continuous)
-            etaFine = linspace(etaValues(j(1)), etaValues(j(end)), 80);
-            x       = [etaValues(1:j(1) - 1); etaFine(:); etaValues(j(end) + 1:end)];
-            y       = [sdTissue{iTissue}(1:j(1) - 1); sqrt(max(polyval(parabola, etaFine(:)), ...
-                0)); sdTissue{iTissue}(j(end) + 1:end)];
-            plot(ax(3), x, y * 1e3, '-', 'Color', commonStyle.tissue.(tissues{iTissue}), 'LineWidth', 1.0);
+            etaFine  = linspace(etaValues(fitPoints(1)), etaValues(fitPoints(end)), 80);
+            etaCurve = [etaValues(1:fitPoints(1) - 1); etaFine(:); etaValues(fitPoints(end) + 1:end)];
+            sdCurve  = [sdTissue{iTissue}(1:fitPoints(1) - 1)
+                sqrt(max(polyval(parabola, etaFine(:)), 0))
+                sdTissue{iTissue}(fitPoints(end) + 1:end)];
+            plot(ax(3), etaCurve, sdCurve * 1e3, '-', 'Color', commonStyle.tissue.(tissues{iTissue}), 'LineWidth', 1.0);
             plot(ax(3), etaValues, sdTissue{iTissue} * 1e3, 's', 'MarkerSize', 2.7, ...
                 'Color', commonStyle.tissue.(tissues{iTissue}), ...
                 'MarkerFaceColor', commonStyle.tissue.(tissues{iTissue}));
         end
         % (a, b) medians against eta, with 0.96 (dashed) and the eta of minimal SD (dotted)
-        pad     = @(v) [min(v(:)) max(v(:))] + [-0.05 0.05] * (max(v(:)) - min(v(:)));     % matplotlib margins
+        pad     = @(values) [min(values(:)) max(values(:))] + [-0.05 0.05] * (max(values(:)) - min(values(:)));
         xLimits = pad(etaValues);
         medians = {gmMedians, wmMedians};
         for k = 1:2
@@ -733,16 +745,16 @@ classdef fig_curves
             axPanel.YTickLabel = compose('$%.2f$', yTicks);
         end
         for iTissue = 1:2
-            plot(ax(3), etaMinimum(iTissue) * [1 1], [0 yTop], ':', 'Color', commonStyle.tissue.(tissues{iTissue}), ...
-                'LineWidth', 0.9);
+            plot(ax(3), etaMinimum(iTissue) * [1 1], [0 yTop], ':', ...
+                'Color', commonStyle.tissue.(tissues{iTissue}), 'LineWidth', 0.9);
         end
         plot(ax(3), [0.96 0.96], [0 yTop], '--', 'Color', commonStyle.muted, 'LineWidth', 0.6);
         set(ax(3), 'XLim', xLimits);
         % eta ticks at the first grid value, the two minima and 0.96, in every panel
         ticks  = sort([etaValues(1) etaMinimum 0.96]);                         % no tick at 1.00: too close to 0.96
-        labels = arrayfun(@(v) sprintf('$%.3f$', v), ticks, 'UniformOutput', false);
+        labels = arrayfun(@(tick) sprintf('$%.3f$', tick), ticks, 'UniformOutput', false);
         labels{ticks == etaValues(1)} = sprintf('$%.2f$', etaValues(1));
-        labels{ticks == 0.96} = '$0.96$';
+        labels{ticks == 0.96}         = '$0.96$';
         for axPanel = ax
             axPanel.XTick      = ticks;
             axPanel.XTickLabel = labels;
@@ -753,7 +765,7 @@ classdef fig_curves
         commonStyle.labels(ax(3), 'constant $\eta$', 'SD of medians [$10^{-3}$ s$^{-1}$]', 'cross-protocol SD');
         ylim(ax(3), [0 yTop]);
         % keys: protocols in (a), tissues in (c); panel letters
-        colourOf = @(n) er1.fig.hex_to_rgb(protocols(strcmp({protocols.name}, n)).colour);
+        colourOf = @(protocolName) er1.fig.hex_to_rgb(protocols(strcmp({protocols.name}, protocolName)).colour);
         entries  = arrayfun(@(k) struct('label', er1.fig.protocol_label(names{k}), 'lineSpec', '-s', ...
             'props', {{'Color', colourOf(names{k}), 'MarkerSize', 2.2, 'LineWidth', 0.9, ...
             'MarkerFaceColor', colourOf(names{k})}}), 1:numel(names));
@@ -795,12 +807,12 @@ classdef fig_curves
         end
         style       = er1.fig.style();
         commonStyle = er1.fig.common(style);
-        % tissue anchors (er1.eta_fit.eta_tissue): fitted eta with interval at the tissue median R1
+        % tissue anchors (er1.eta_fit.eta_scan): fitted eta with its leave-one-protocol-out range, at the tissue R1
         anchorTable = readtable(fullfile(config.work, 'results', 'eta_anchors_ses-1.csv'), 'TextType', 'string');
         subjects    = {'sub-01', 'sub-02', 'sub-03'};
         fig         = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
             'Position', [2 2 style.width.onehalf 3.6 * 2.54]);
-        axPanel   = axes(fig, 'Units', 'normalized', 'Position', [0.13 0.16 0.85 0.81]);
+        axPanel     = axes(fig, 'Units', 'normalized', 'Position', [0.13 0.16 0.85 0.81]);
         hold(axPanel, 'on');
         % leave-one-subject-out lines (dashed), the pooled line and the default 0.96 up to the line
         R1Line = linspace(0, 1.4, 50);
@@ -827,14 +839,18 @@ classdef fig_curves
         % ticks at the values that matter: beta_0, the tissue median R1 of GM and WM (mean over subjects), and eta at
         % R1 = 0 (intercept), the default 0.96 and the line at GM and WM; thin guides from the line to the eta axis
         beta0    = er1.config.literature(config).callaghan2015.beta0;   % R1 of macromolecule-free water
-        R1Tissue = [mean(anchorTable.R1(anchorTable.tissue == "GM")), mean(anchorTable.R1(anchorTable.tissue == "WM"))];
+        R1Tissue  = [mean(anchorTable.R1(anchorTable.tissue == "GM")), ...
+            mean(anchorTable.R1(anchorTable.tissue == "WM"))];
         etaTissue = polyval(linePooled, R1Tissue);
-        % tissue labels above the line and the error bars, centred on the tissue median R1 (mean over subjects)
-        textHandle = {'CSF', mean(anchorTable.R1(anchorTable.tissue == "CSF")), 1.011; 'GM', R1Tissue(1), ...
-            0.906; 'WM', R1Tissue(2), 0.842};
+        % tissue labels above the line and the error bars, centred on the tissue median R1 (mean over subjects);
+        % one row per label: {tissue, R1, eta}
+        tissueLabels = {
+            'CSF', mean(anchorTable.R1(anchorTable.tissue == "CSF")), 1.011
+            'GM',  R1Tissue(1),                                        0.906
+            'WM',  R1Tissue(2),                                        0.842};
         for k = 1:3
-            text(axPanel, textHandle{k, 2}, textHandle{k, 3}, textHandle{k, 1}, ...
-                'Color', commonStyle.tissue.(textHandle{k, 1}), 'HorizontalAlignment', 'center', ...
+            text(axPanel, tissueLabels{k, 2}, tissueLabels{k, 3}, tissueLabels{k, 1}, ...
+                'Color', commonStyle.tissue.(tissueLabels{k, 1}), 'HorizontalAlignment', 'center', ...
                 'VerticalAlignment', 'bottom', 'FontSize', 9, 'Interpreter', style.interpreter);
         end
         % dotted guides from the line at GM and WM to the eta axis
@@ -863,6 +879,7 @@ classdef fig_curves
             struct('label', 'subject 1--3', 'lineSpec', '-', 'props', {{'Color', 'none', 'Tag', 'subjects'}}), ...
             struct('label', '$\beta_0$: macromolecule-free water (Callaghan et al.)', 'lineSpec', 'o', ...
                 'props', {{'MarkerFaceColor', orange, 'MarkerEdgeColor', orange, 'MarkerSize', 5}})];
+        % top of the legend at eta 1.058, in normalised axes units
         y0             = (1.058 - 0.60) / 0.46;
         axLegend       = er1.fig.manual_legend(axPanel, [1, y0], 'northeast', legendEntries, 'FontSize', 9);
         subjectHandles = findobj(axLegend, 'Tag', 'subjects');                    % invisible handle of the subject row
@@ -878,7 +895,8 @@ classdef fig_curves
         zoomY = [0.945 1.006];
         rectangle(axPanel, 'Position', [zoomX(1) zoomY(1) diff(zoomX) diff(zoomY)], ...
             'EdgeColor', commonStyle.tissue.CSF, 'LineWidth', 0.5);
-        insetX     = [0.13 0.93];                                       % inset position in data units of the main axes
+        % inset position given in data units of the main axes, converted to normalised figure units
+        insetX     = [0.13 0.93];
         insetY     = [0.665 0.791];
         axPosition = axPanel.Position;
         xLimits    = axPanel.XLim;
@@ -907,10 +925,9 @@ classdef fig_curves
                 'Color', commonStyle.tissue.CSF, 'MarkerFaceColor', 'w', 'MarkerSize', 5, 'LineWidth', 0.9, ...
                 'CapSize', 4);
         end
-        set(axInset, 'XLim', zoomX, 'YLim', zoomY, 'XTick', [0.24 0.26 beta0 0.28 0.30], 'YTick', [0.96 0.98 1.00], ...
-            'Box', 'on', ...
-            'TickDir', 'in', ...
-            'XColor', commonStyle.tissue.CSF, 'YColor', commonStyle.tissue.CSF, 'LineWidth', 0.5, 'FontSize', 8, ...
+        set(axInset, 'XLim', zoomX, 'YLim', zoomY, 'XTick', [0.24 0.26 beta0 0.28 0.30], ...
+            'YTick', [0.96 0.98 1.00], 'Box', 'on', 'TickDir', 'in', 'XColor', commonStyle.tissue.CSF, ...
+            'YColor', commonStyle.tissue.CSF, 'LineWidth', 0.5, 'FontSize', 8, ...
             'TickLabelInterpreter', style.interpreter);
         axInset.XTickLabel = {'$0.24$', '$0.26$', '', '$0.28$', '$0.30$'};
         text(axInset, beta0 + 0.0007, zoomY(2) - 0.003, '$\beta_0$', 'Color', [0.45 0.45 0.45], 'FontSize', 9, ...
@@ -966,32 +983,30 @@ classdef fig_curves
         panelHeight = (top - bottom - 2 * gap) / 3;
         ax          = gobjects(1, 3);
         for iTissue = 1:3
-            axPanel = axes(fig, 'Units', 'normalized', 'Position', [left, ...
-                top - iTissue * panelHeight - (iTissue - 1) * gap, ...
-                right - left, panelHeight]);
+            axPanel = axes(fig, 'Units', 'normalized', ...
+                'Position', [left, top - iTissue * panelHeight - (iTissue - 1) * gap, right - left, panelHeight]);
             hold(axPanel, 'on');
             ax(iTissue) = axPanel;
             plot(axPanel, [-0.6 nProtocols - 0.4], [0 0], '-', 'Color', commonStyle.muted, 'LineWidth', 0.6);
-            % per model, left-out protocol and subject: error of the left-out median, models side by side
+            % per model, left-out protocol and subject: error of the left-out median, models side by side (offset
+            % -0.12, 0, +0.12 around the protocol's tick)
             for iModel = 0:2
                 for iProtocol = 1:nProtocols
                     for iSubject = 1:3
-                        row = errorTable(errorTable.subject == subjects{iSubject} & errorTable.left_out ...
-                            == protocolNames(iProtocol) & ...
-                            errorTable.tissue == tissues{iTissue} & ...
-                            errorTable.model == iModel, :);
+                        row = errorTable(errorTable.subject == subjects{iSubject} ...
+                            & errorTable.left_out == protocolNames(iProtocol) ...
+                            & errorTable.tissue == tissues{iTissue} & errorTable.model == iModel, :);
                         scatter(axPanel, iProtocol - 1 + (iModel - 1) * 0.12, row.error * 1e3, 10, ...
-                            modelColour{iModel + 1}, ...
-                            commonStyle.subMarker{iSubject}, ...
-                            'LineWidth', 0.6);
+                            modelColour{iModel + 1}, commonStyle.subMarker{iSubject}, 'LineWidth', 0.6);
                     end
                 end
             end
-            yLimits = '';
+            % y label on the middle panel only
+            yLabel = '';
             if iTissue == 2
-                yLimits = 'left-out median $-$ training mean [$10^{-3}$ s$^{-1}$]';
+                yLabel = 'left-out median $-$ training mean [$10^{-3}$ s$^{-1}$]';
             end
-            commonStyle.labels(axPanel, '', yLimits, '');
+            commonStyle.labels(axPanel, '', yLabel, '');
             set(axPanel, 'XLim', [-0.6 nProtocols - 0.4], 'YLim', [-95 95], 'XTick', 0:nProtocols - 1, ...
                 'YTick', -75:25:75, 'XGrid', 'off');
             axPanel.YTickLabel = compose('$%d$', axPanel.YTick);
@@ -1002,42 +1017,44 @@ classdef fig_curves
             else
                 axPanel.XTickLabel = {};
             end
-            text(axPanel, 0, 1.03, sprintf('(%s) %s', 'a' + iTissue - 1, tissues{iTissue}), 'Units', 'normalized', ...
-                'FontSize', style.fontSize.title, 'Color', style.ink, 'VerticalAlignment', 'bottom', ...
-                'Interpreter', style.interpreter);
-            x = 1;                                       % RMS of each model, right-aligned on the title line
+            text(axPanel, 0, 1.03, sprintf('(%s) %s', 'a' + iTissue - 1, tissues{iTissue}), ...
+                'Units', 'normalized', 'FontSize', style.fontSize.title, 'Color', style.ink, ...
+                'VerticalAlignment', 'bottom', 'Interpreter', style.interpreter);
+            % RMS of each model, right-aligned on the title line, written from the right (model 2 first)
+            xText = 1;
             for iModel = 2:-1:0
                 modelErrors = errorTable.error(errorTable.tissue == tissues{iTissue} & errorTable.model == iModel);
-                textHandle  = text(axPanel, x, 1.03, sprintf('$%.1f$', sqrt(mean(modelErrors .^ 2)) * 1e3), ...
+                textHandle  = text(axPanel, xText, 1.03, sprintf('$%.1f$', sqrt(mean(modelErrors .^ 2)) * 1e3), ...
                     'Units', 'normalized', 'FontSize', fontSize, 'Color', rmsColour{iModel + 1}, ...
                     'HorizontalAlignment', 'right', 'VerticalAlignment', 'bottom', 'Interpreter', style.interpreter);
-                x = textHandle.Extent(1) - 0.03;
+                xText = textHandle.Extent(1) - 0.03;
             end
-            text(axPanel, x, 1.03, 'RMS', 'Units', 'normalized', 'FontSize', fontSize, 'Color', style.ink, ...
+            text(axPanel, xText, 1.03, 'RMS', 'Units', 'normalized', 'FontSize', fontSize, 'Color', style.ink, ...
                 'HorizontalAlignment', 'right', 'VerticalAlignment', 'bottom', 'Interpreter', style.interpreter);
         end
         % key at the top, two lines: models (open circles in their colours), then subjects
-        overlay = axes(fig, 'Units', 'normalized', 'Position', [0 0 1 1], 'Visible', 'off', 'XLim', [0 1], ...
-            'YLim', [0 1]);
+        % (the third model starts the second line; xKey moves right past each label)
+        overlay = axes(fig, 'Units', 'normalized', 'Position', [0 0 1 1], 'Visible', 'off', ...
+            'XLim', [0 1], 'YLim', [0 1]);
         hold(overlay, 'on');
         yKey = [0.975 0.945];
-        x    = left;
+        xKey = left;
         for k = 1:3
             if k == 3
-                x = left;
+                xKey = left;
             end
             yRow = yKey(1 + (k == 3));
-            plot(overlay, x + 0.015, yRow, 'o', 'MarkerEdgeColor', modelColour{k}, 'MarkerFaceColor', 'w', ...
+            plot(overlay, xKey + 0.015, yRow, 'o', 'MarkerEdgeColor', modelColour{k}, 'MarkerFaceColor', 'w', ...
                 'MarkerSize', 4, 'LineWidth', 0.8);
-            textHandle = text(overlay, x + 0.04, yRow, modelLabel{k}, 'FontSize', fontSize, 'Color', style.ink, ...
+            textHandle = text(overlay, xKey + 0.04, yRow, modelLabel{k}, 'FontSize', fontSize, 'Color', style.ink, ...
                 'Interpreter', style.interpreter, 'VerticalAlignment', 'middle');
-            x = textHandle.Extent(1) + textHandle.Extent(3) + 0.06;
+            xKey = textHandle.Extent(1) + textHandle.Extent(3) + 0.06;
         end
         for iSubject = 1:3
-            plot(overlay, x + (iSubject - 1) * 0.022, yKey(2), commonStyle.subMarker{iSubject}, ...
+            plot(overlay, xKey + (iSubject - 1) * 0.022, yKey(2), commonStyle.subMarker{iSubject}, ...
                 'MarkerFaceColor', 'w', 'MarkerEdgeColor', commonStyle.muted, 'MarkerSize', 4);
         end
-        text(overlay, x + 0.07, yKey(2), 'subject 1--3', 'FontSize', fontSize, 'Color', style.ink, ...
+        text(overlay, xKey + 0.07, yKey(2), 'subject 1--3', 'FontSize', fontSize, 'Color', style.ink, ...
             'Interpreter', style.interpreter, 'VerticalAlignment', 'middle');
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', 'eta_fig_loo'));
         close(fig);
@@ -1066,16 +1083,21 @@ classdef fig_curves
         end
         style       = er1.fig.style();
         commonStyle = er1.fig.common(style);
-        % residual medians per B1+ bin (er1.eta_checks.eta_vs_b1); rows: sessions, panels: tissue and model
+        % residual medians per B1+ bin (er1.supporting.b1_bins_residual); rows: sessions, panels: tissue and model
         residualResults = jsondecode(fileread(fullfile(config.work, 'results', 'eta_b1bins_residual.json')));
-        sessions        = {'ses1', 'ses-1', '0.9 mm', {'B900', 'C900', 'A900', 'D900', 'E900'}; ...
+        % one row per session: {JSON field, session, label, protocols}
+        sessions  = {
+            'ses1', 'ses-1', '0.9 mm', {'B900', 'C900', 'A900', 'D900', 'E900'}
             'ses2', 'ses-2', '0.6 mm', {'C600', 'A600', 'B600', 'C900'}};
+        % one row per panel: {tissue, model}
         panels    = {'GM', 'MB'; 'WM', 'MB'; 'GM', 'ME'; 'WM', 'ME'};
-        modelText = struct('MB', '$B^+_{1,\mathrm{corr}}$, $\eta_{96}$', 'ME', '$B^+_{1,\mathrm{corr}}$, $\eta_{R_1}$');
+        modelText = struct('MB', '$B^+_{1,\mathrm{corr}}$, $\eta_{96}$', ...
+            'ME', '$B^+_{1,\mathrm{corr}}$, $\eta_{R_1}$');
         subjects  = {'sub_01', 'sub_02', 'sub_03'};
         figWidth  = style.width.double;
         figHeight = 4.0 * 2.54;
-        fig      = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', [2 2 figWidth figHeight]);
+        fig       = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
+            'Position', [2 2 figWidth figHeight]);
         left     = 0.08;
         right    = 0.99;
         bottom   = 0.1;
@@ -1089,6 +1111,7 @@ classdef fig_curves
             for k = 1:4
                 axPanel = axes(fig, 'Units', 'normalized', 'Position', [left + (k - 1) * 1.08 * axWidth, ...
                     top - iSession * axHeight - (iSession - 1) * 0.3 * axHeight, axWidth, axHeight]);
+                % residual against the B1+ bin: one line per subject (marker) and protocol (colour)
                 hold(axPanel, 'on');
                 panelTissue = panels{k, 1};
                 panelModel  = panels{k, 2};
@@ -1109,16 +1132,17 @@ classdef fig_curves
                 end
                 plot(axPanel, [0.7 1.2], [0 0], '-', 'Color', [0.6 0.6 0.6], 'LineWidth', 0.6);
                 set(axPanel, 'XLim', [0.7 1.2], 'YLim', [-90 90], 'XTick', 0.7:0.1:1.2, 'YTick', -75:25:75);
-                x = '';
+                % x labels on the bottom row, y label on the left column
+                xLabel = '';
                 if iSession == 2
-                    x = '$B_1^+$ (Sa2RAGE)';
+                    xLabel = '$B_1^+$ (Sa2RAGE)';
                 end
-                y = '';
+                yLabel = '';
                 if k == 1
-                    y = 'median $-$ protocol mean [$10^{-3}$ s$^{-1}$]';
+                    yLabel = 'median $-$ protocol mean [$10^{-3}$ s$^{-1}$]';
                 end
-                commonStyle.labels(axPanel, x, y, sprintf('%s, %s, %s', sessions{iSession, 3}, panelTissue, ...
-                    modelText.(panelModel)));
+                commonStyle.labels(axPanel, xLabel, yLabel, ...
+                    sprintf('%s, %s, %s', sessions{iSession, 3}, panelTissue, modelText.(panelModel)));
                 axPanel.Title.FontSize = style.fontSize.base;
                 % no tick labels at the panel edges (they ran into each other)
                 axPanel.XTick          = 0.8:0.1:1.1;
@@ -1134,34 +1158,35 @@ classdef fig_curves
             end
         end
         % legend across the top
-        overlay = axes(fig, 'Units', 'normalized', 'Position', [0 0.92 1 0.08], 'Visible', 'off', 'XLim', [0 1], ...
-            'YLim', [0 1]);
+        overlay = axes(fig, 'Units', 'normalized', 'Position', [0 0.92 1 0.08], 'Visible', 'off', ...
+            'XLim', [0 1], 'YLim', [0 1]);
         hold(overlay, 'on');
         % protocol colours of ses-1 (shared by letter with ses-2)
-        prot1  = er1.config.protocols(config, 'Session', 'ses-1');
-        labels = {'A$_{900}$, A$_{600}$', 'B$_{900}$, B$_{600}$', 'C$_{900}$, C$_{600}$', 'D$_{900}$', 'E$_{900}$', ...
-            'C$_{900}$ (0.6 mm session)', 'subject 1--3'};
-        names = {'A900', 'B900', 'C900', 'D900', 'E900'};
-        x     = left;
+        protocolsSession1 = er1.config.protocols(config, 'Session', 'ses-1');
+        labels            = {'A$_{900}$, A$_{600}$', 'B$_{900}$, B$_{600}$', 'C$_{900}$, C$_{600}$', 'D$_{900}$', ...
+            'E$_{900}$', 'C$_{900}$ (0.6 mm session)', 'subject 1--3'};
+        names             = {'A900', 'B900', 'C900', 'D900', 'E900'};
+        % key entries side by side: a line (protocols, C900 repeat) or the subject symbols, then the label;
+        % xKey moves right past each label
+        xKey = left;
         for k = 1:numel(labels)
             if k <= 5
-                colour = er1.fig.hex_to_rgb(prot1(strcmp({prot1.name}, names{k})).colour);
-                plot(overlay, x + [0 0.02], [0.5 0.5], '-', 'Color', colour, 'LineWidth', 1.2);
-                x0 = x + 0.026;
+                colour = er1.fig.hex_to_rgb(protocolsSession1(strcmp({protocolsSession1.name}, names{k})).colour);
+                plot(overlay, xKey + [0 0.02], [0.5 0.5], '-', 'Color', colour, 'LineWidth', 1.2);
+                xLabelStart = xKey + 0.026;
             elseif k == 6
-                plot(overlay, x + [0 0.024], [0.5 0.5], '--', 'Color', grey, 'LineWidth', 1.0);
-                x0 = x + 0.03;
+                plot(overlay, xKey + [0 0.024], [0.5 0.5], '--', 'Color', grey, 'LineWidth', 1.0);
+                xLabelStart = xKey + 0.03;
             else
                 for iSubject = 1:3
-                    plot(overlay, x + 0.004 + (iSubject - 1) * 0.011, 0.5, commonStyle.subMarker{iSubject}, ...
-                        'Color', commonStyle.muted, ...
-                        'MarkerFaceColor', 'w', 'MarkerSize', 3.5);
+                    plot(overlay, xKey + 0.004 + (iSubject - 1) * 0.011, 0.5, commonStyle.subMarker{iSubject}, ...
+                        'Color', commonStyle.muted, 'MarkerFaceColor', 'w', 'MarkerSize', 3.5);
                 end
-                x0 = x + 0.034;
+                xLabelStart = xKey + 0.034;
             end
-            panelTissue = text(overlay, x0, 0.5, labels{k}, 'FontSize', style.fontSize.base, ...
+            labelHandle = text(overlay, xLabelStart, 0.5, labels{k}, 'FontSize', style.fontSize.base, ...
                 'Interpreter', style.interpreter, 'VerticalAlignment', 'middle', 'Color', style.ink);
-            x = panelTissue.Extent(1) + panelTissue.Extent(3) + 0.025;
+            xKey = labelHandle.Extent(1) + labelHandle.Extent(3) + 0.025;
         end
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', 'eta_fig_b1_residual'));
         close(fig);
@@ -1173,7 +1198,7 @@ end
 % --- local functions ---
 
 function key = histogram_key(histograms, subjectField, sessionKey, name, model, nlm)
-% field of eta_hist.mat for this subject, session, protocol and model ('' if absent); the NLM variant if asked for
+% Field of eta_hist.mat for this subject, session, protocol and model ('' if absent); the NLM variant if asked for
 key = sprintf('%s_%s_%s_%s', subjectField, sessionKey, name, model);
 if nlm && isfield(histograms, [key '_NLM'])
     key = [key '_NLM'];
@@ -1190,26 +1215,26 @@ sequence = struct('TR', protocol.TR_s, 'TI', protocol.TI_ms / 1e3, 'FA', protoco
 end
 
 function R1 = apply(lookupTable, atrValue)
-% look-up of atrValue in lookupTable, NaN outside its range
-[R1, output] = atr.model.apply_atr(atrValue, lookupTable);
-R1(output)   = NaN;
+% Look-up of atrValue in lookupTable, NaN outside its range.
+[R1, outOfRange] = atr.model.apply_atr(atrValue, lookupTable);
+R1(outOfRange)  = NaN;
 end
 
 function style_axes(ax, style, gridColour)
-% common axes style with grid
+% Common axes style with grid.
 set(ax, 'Box', 'off', 'TickDir', 'out', 'LineWidth', style.axesLineWidth, 'XColor', style.ink, 'YColor', style.ink, ...
     'FontSize', style.fontSize.tick, 'TickLabelInterpreter', style.interpreter, 'XGrid', 'on', 'YGrid', 'on', ...
     'GridColor', gridColour, 'GridAlpha', 1, 'Layer', 'bottom');
 end
 
 function shift_x(overlayAxes, shift)
-% Shift the lines and texts of legend overlays by d (normalised units).
+% Shift the lines and texts of legend overlays by shift (normalised units).
 for axLegend = overlayAxes
     for lineHandle = findobj(axLegend, 'Type', 'line')'
         lineHandle.XData = lineHandle.XData + shift;
     end
-    for lineHandle = findobj(axLegend, 'Type', 'text')'
-        lineHandle.Position(1) = lineHandle.Position(1) + shift;
+    for textHandle = findobj(axLegend, 'Type', 'text')'
+        textHandle.Position(1) = textHandle.Position(1) + shift;
     end
 end
 end

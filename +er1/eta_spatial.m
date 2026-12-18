@@ -13,16 +13,15 @@ classdef eta_spatial
         %   er1.eta_spatial.eta_regions(config)
         %   er1.eta_spatial.eta_regions(config, Name, Value)
         %
-        %   Per subject and session: (1) Neuromorphometrics labels (SPM tpm) in the native grid of every series: SPM
-        %   unified segmentation of the
+        %   Per subject and session:
+        %   (1) Neuromorphometrics labels (SPM tpm) in the native grid of every series: SPM unified segmentation of the
         %       reference series' clipped R1 map writing only the inverse deformation, the atlas pulled into the
         %       reference grid (nearest neighbour), rigid coregistration (NMI) of each series' |INV2| to the reference
         %       |INV2|, labels sampled nearest-neighbour on each series' grid;
         %   (2) per series and region (label & c3 < 0.1 & c1 + c2 > 0.9 of the series' own R1 segmentation;
-        %   pseudo-labels
-        %       1001 = GM c1 > 0.9, 1002 = WM c2 > 0.9; brain c1 + c2 + c3 > 0.5): the median ATR R1 with the Sa2RAGE
-        %       B1+ for every constant eta of the grid ("const"), the medians of the maps M0, MB (eta 0.96), ME and of
-        %       the voxel eta of ME, the voxel count and the median B1+.
+        %       pseudo-labels 1001 = GM c1 > 0.9, 1002 = WM c2 > 0.9; brain c1 + c2 + c3 > 0.5): the median ATR R1 with
+        %       the Sa2RAGE B1+ for every constant eta of the grid ("const"), the medians of the maps M0, MB (eta 0.96),
+        %       ME and of the voxel eta of ME, the voxel count and the median B1+.
         %   er1.numbers.regions_analysis fits the regional eta from these medians.
         %
         %   Inputs
@@ -59,8 +58,9 @@ classdef eta_spatial
         R1Grid           = (regionParameters.R1Range(1):regionParameters.R1Step:regionParameters.R1Range(2))';
         % one CSV per session and subject; existing files are kept unless Overwrite
         for session = options.Sessions
-            names = regionParameters.protocols.(strrep(session{1}, '-', '_'))(:)';       % the first is the reference
-            protocols  = er1.config.protocols(config, 'Session', session{1});
+            % the protocols of this session that enter the region analysis; the first is the reference series
+            names     = regionParameters.protocols.(strrep(session{1}, '-', '_'))(:)';
+            protocols = er1.config.protocols(config, 'Session', session{1});
             for subject = options.Subjects
                 file = fullfile(config.work, 'results', sprintf('eta_regions_%s_%s.csv', session{1}, subject{1}));
                 if isfile(file) && ~options.Overwrite
@@ -68,6 +68,7 @@ classdef eta_spatial
                 end
                 started = tic;
                 % atlas labels warped into the reference series (first protocol), its |INV2| as registration target
+                % (selectedProtocols: the protocol structs of the listed names, in the listed order)
                 selectedProtocols = arrayfun(@(k) protocols(strcmp({protocols.name}, names{k})), 1:numel(names));
                 atlasVolume       = reference_atlas(config, subject{1}, selectedProtocols(1), parameters);
                 magnitudeFile     = @(protocol) er1.data.derivative(config, subject{1}, protocol, 'mag', ...
@@ -80,7 +81,9 @@ classdef eta_spatial
                     labelFile      = er1.data.output_file(config, subject{1}, protocol, 'neuromorphometrics', ...
                         'Suffix', 'dseg');
                     protocolVolume = spm_vol(magnitudeFile(protocol));
-                    % rigid registration (NMI) of the series |INV2| to the reference |INV2|
+                    % rigid registration (NMI) of the series |INV2| to the reference |INV2|;
+                    % x holds the six rigid-body parameters (3 translations [mm], 3 rotations [rad]), zero for the
+                    % reference itself
                     if iProtocol == 1
                         x = zeros(1, 6);
                     else
@@ -88,35 +91,42 @@ classdef eta_spatial
                             regionParameters.coregSep, 'tol', ...
                             parameters.b1Correction.coregTol));
                     end
-                    % series voxel -> reference world -> atlas
+                    % the transform maps a voxel (i, j, k) of this series to a voxel of the atlas image:
+                    % series voxel -> world (protocolVolume.mat) -> reference world (inverse rigid transform x)
+                    % -> atlas voxel (atlasVolume.mat \)
                     transform   = atlasVolume.mat \ inv(spm_matrix(x(:)')) * protocolVolume.mat;
                     [i, j, k]   = ndgrid(1:protocolVolume.dim(1), 1:protocolVolume.dim(2), 1:protocolVolume.dim(3));
                     coordinates = transform * [i(:) j(:) k(:) ones(numel(i), 1)]';
                     clear i j k
+                    % atlas label at every voxel of the series (interpolation order 0 = nearest neighbour)
                     labelVolume = reshape(round(spm_sample_vol(atlasVolume, coordinates(1, :), coordinates(2, :), ...
                         coordinates(3, :), 0)), protocolVolume.dim);
                     clear coordinates
-                    % labels of this series, written as derivative (int16, nearest neighbour)
-                    info              = niftiinfo(protocolVolume.fname);
-                    info.Datatype     = 'int16';
-                    info.BitsPerPixel = 16;
+                    % labels of this series, written as derivative (int16, unscaled)
+                    info                       = niftiinfo(protocolVolume.fname);
+                    info.Datatype              = 'int16';
+                    info.BitsPerPixel          = 16;
                     info.MultiplicativeScaling = 1;
                     info.AdditiveOffset        = 0;
                     niftiwrite(int16(labelVolume), labelFile, info);
-                    % tissue classes: labels only in parenchyma (GM + WM, little CSF); brain voxels for all medians
+                    % tissue probabilities c1 (GM), c2 (WM), c3 (CSF) of the series' own R1 segmentation
                     probabilities = arrayfun(@(iTissue) double(er1.data.read(er1.data.tissue_file(config, ...
                         subject{1}, protocol, iTissue))), 1:3, ...
                         'UniformOutput', false);
-                    parenchyma      = probabilities{3} < 0.1 ...
+                    % labels count only in parenchyma (GM + WM, little CSF), so that the regions are not mixed with CSF
+                    parenchyma = probabilities{3} < 0.1 ...
                         & (probabilities{1} + probabilities{2}) > parameters.tissueThreshold;
-                    index  = find((probabilities{1} + probabilities{2} + probabilities{3}) > parameters.brainThreshold);
-                    labels = zeros(size(labelVolume));
+                    % all medians are taken over brain voxels; index lists them, and every vector below is over index
+                    index              = find((probabilities{1} + probabilities{2} + probabilities{3}) ...
+                        > parameters.brainThreshold);
+                    labels             = zeros(size(labelVolume));
                     labels(parenchyma) = labelVolume(parenchyma);
                     labelValues        = labels(index);
                     gmMask             = probabilities{1}(index) > parameters.tissueThreshold;
                     wmMask             = probabilities{2}(index) > parameters.tissueThreshold;
                     clear probabilities labels
-                    % voxel groups: every atlas label, plus all GM (1001) and all WM (1002)
+                    % voxel groups: every atlas label, plus all GM (pseudo-label 1001) and all WM (1002);
+                    % selected{iGroup} is the logical mask of the group over the brain voxels
                     groups   = [num2cell(unique(labelValues(labelValues > 0))') {1001 1002}];
                     selected = cell(size(groups));
                     for iGroup = 1:numel(groups)
@@ -129,34 +139,55 @@ classdef eta_spatial
                                 selected{iGroup} = labelValues == groups{iGroup};
                         end
                     end
-                    % Sa2RAGE B1+ (1 where not valid), clamped to the grid of the look-up
-                    B1   = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                    % Sa2RAGE B1+ of the brain voxels, two versions:
+                    % B1Raw    as in the B1+ map (0 where the map is not valid)
+                    % B1Voxels 1 where the map is not valid, clamped to the B1+ grid of the look-up tables
+                    B1       = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                         'B1inMP2RAGE', 'Suffix', 'B1map')));
-                    bRaw     = B1(index);
-                    B1Voxels = bRaw;
+                    B1Raw    = B1(index);
+                    B1Voxels = B1Raw;
                     B1Voxels(B1Voxels <= 0) = 1;
                     B1Voxels = min(max(B1Voxels, B1Grid(1)), B1Grid(end));
-                    % model, desc, suffix, B1+ used for the B1+ column
-                    maps = {'M0', 'ATR1D', 'R1map', bRaw; 'MB', 'ATR1DB1c', 'R1map', bRaw; ...
-                        'ME', 'ATR1DEtaR1', 'R1map', B1Voxels; 'etaME', 'ATR1DEtaR1', 'eta', B1Voxels};
-                    % regional medians of the toolbox maps
-                    for iTissue = 1:size(maps, 1)
-                        mapFile = er1.data.derivative(config, subject{1}, protocol, maps{iTissue, 2}, ...
-                            'Suffix', maps{iTissue, 3});
-                        mapValues   = double(er1.data.read(mapFile));
-                        new = group_lines(protocol.name, maps{iTissue, 1}, NaN, mapValues(index), selected, groups, ...
-                            maps{iTissue, 4});
-                        csvLines   = [csvLines; new]; %#ok<AGROW>
+
+                    % --- regional medians of the R1 and eta maps that atr-toolbox wrote for this series ---
+                    % One row per model, columns:
+                    %   1 model name in the CSV
+                    %   2 desc entity of the derivative (the toolbox method)
+                    %   3 suffix of the derivative
+                    %   4 B1+ whose regional median goes into the median_B1 column
+                    % The models:
+                    %   M0    ATR R1 without B1+ correction (B1+ = 1) and a constant eta (0.96)
+                    %   MB    ATR R1 with the Sa2RAGE B1+ and a constant eta (0.96)
+                    %   ME    ATR R1 with the Sa2RAGE B1+ and eta(R1), solved self-consistently per voxel
+                    %   etaME the voxel eta that model ME used (eta(R1) at the voxel's R1)
+                    maps = {
+                        'M0',    'ATR1D',      'R1map', B1Raw
+                        'MB',    'ATR1DB1c',   'R1map', B1Raw
+                        'ME',    'ATR1DEtaR1', 'R1map', B1Voxels
+                        'etaME', 'ATR1DEtaR1', 'eta',   B1Voxels};
+                    for iMap = 1:size(maps, 1)
+                        [modelName, desc, suffix, B1Column] = maps{iMap, :};
+                        mapFile   = er1.data.derivative(config, subject{1}, protocol, desc, 'Suffix', suffix);
+                        mapValues = double(er1.data.read(mapFile));
+                        % one CSV line per voxel group (eta column NaN: the eta is not a constant of the model)
+                        newLines  = group_lines(protocol.name, modelName, NaN, mapValues(index), selected, groups, ...
+                            B1Column);
+                        csvLines  = [csvLines; newLines]; %#ok<AGROW>
                     end
-                    % regional medians of R1 at each constant eta (B1+-corrected look-up from the complex ATR)
+
+                    % --- regional medians of R1 at each constant eta of the grid (model 'const') ---
+                    % ATR of the complex images in the brain voxels
                     [recon, side] = er1.data.recon_files(config, subject{1}, protocol);
                     [I1, I2]      = er1.data.read_complex(recon);
                     [~, ~, ATR]   = atr.model.contrasts(I1, I2);
                     atrVoxels     = ATR(index);
                     clear I1 I2 ATR
+                    % look-up tables of this series for every (B1+, eta) of the grids; bank(:, iEta) holds the tables
+                    % of all B1+ at one eta
                     bank = er1.model.lookup_table_bank(side, struct('B1', B1Grid, 'eta', etas, 'R1', R1Grid));
+                    % R1 of every brain voxel at this eta (B1+-corrected look-up), then one CSV line per voxel group
                     for iEta = 1:numel(etas)
-                        R1     = er1.model.lookup_b1(atrVoxels, B1Voxels, bank(:, iEta), B1Grid);
+                        R1       = er1.model.lookup_b1(atrVoxels, B1Voxels, bank(:, iEta), B1Grid);
                         csvLines = [csvLines; group_lines(protocol.name, 'const', etas(iEta), R1, selected, groups, ...
                             B1Voxels)]; %#ok<AGROW>
                     end
@@ -174,13 +205,12 @@ classdef eta_spatial
         %   er1.eta_spatial.eta_map(config)
         %   er1.eta_spatial.eta_map(config, Name, Value)
         %
-        %   Per subject, the eta at which the five protocols of ses-1 agree in every voxel: (1) for each protocol and
-        %   each eta of a grid, the ATR R1 with the Sa2RAGE B1+ (B1+ = 1 outside the valid B1+
-        %       mask; linear in B1+ between tables) in the protocol's own grid, within the head mask and a 3-voxel
+        %   Per subject, the eta at which the five protocols of ses-1 agree in every voxel:
+        %   (1) for each protocol and each eta of a grid, the ATR R1 with the Sa2RAGE B1+ (B1+ = 1 outside the valid
+        %       B1+ mask; linear in B1+ between tables) in the protocol's own grid, within the head mask and a 3-voxel
         %       dilation of the brain (c1 + c2 + c3 > 0.05);
         %   (2) the R1(eta) maps of the other protocols moved to the grid of the reference (the first protocol; rigid
-        %   SPM
-        %       coregistration of |INV2|, trilinear; voxels whose trilinear support leaves the computed mask are
+        %       SPM coregistration of |INV2|, trilinear; voxels whose trilinear support leaves the computed mask are
         %       dropped);
         %   (3) cost(eta) = variance of R1 across the protocols; raw map: the minimum per voxel (parabolic refinement);
         %       smoothed map: the cost of every eta smoothed (Gaussian, FWHM, normalised in the head mask) before the
@@ -231,7 +261,8 @@ classdef eta_spatial
             if isfile(outFile(['Smooth' tag])) && ~options.Overwrite
                 continue
             end
-            % head voxels of the reference (first protocol) and their voxel coordinates
+            % head voxels of the reference (first protocol) and their voxel coordinates (homogeneous, 4 x nVoxels);
+            % all maps of this subject are made in these voxels
             started         = tic;
             referenceVolume = spm_vol(magnitudeFile(subject{1}, selectedProtocols(1)));
             head            = spm_read_vols(spm_vol(headFile(subject{1}, selectedProtocols(1)))) > 0.5;
@@ -239,37 +270,41 @@ classdef eta_spatial
             [iVoxel, jVoxel, kVoxel] = ind2sub(referenceVolume.dim, index);
             voxelCoordinates         = [iVoxel jVoxel kVoxel ones(numel(iVoxel), 1)]';
             clear iVoxel jVoxel kVoxel
+            % R1(voxel, eta, protocol): R1 of every reference head voxel at every eta of the grid, per protocol
             R1 = zeros(numel(index), nEta, numel(selectedProtocols), 'single');
-            % per protocol: ATR, B1+, tissue classes and the position of every voxel along the axis
+            % per protocol: R1 at every eta in its own grid, then moved to the reference grid
             for iProtocol = 1:numel(selectedProtocols)
-                % ATR of this protocol and its head mask, dilated around the tissue (GM + WM + CSF > 0.05)
+                % ATR of this protocol (computed in its own grid; the ATR itself is never interpolated)
                 protocol      = selectedProtocols(iProtocol);
                 [recon, side] = er1.data.recon_files(config, subject{1}, protocol);
                 [I1, I2]      = er1.data.read_complex(recon);
                 [~, ~, ATR]   = atr.model.contrasts(I1, I2);
                 clear I1 I2
+                % head mask of this protocol, limited to a 3-voxel dilation of the tissue (GM + WM + CSF > 0.05):
+                % convolution with a ball of radius 3 voxels is > 0 within 3 voxels of any tissue voxel
                 headMask  = er1.data.read(headFile(subject{1}, protocol)) > 0;
                 tissueSum = 0;
                 for n = 1:3
                     tissueSum = tissueSum + er1.data.read(er1.data.tissue_file(config, subject{1}, protocol, n));
                 end
                 [offsetX, offsetY, offsetZ] = ndgrid(-3:3);
-                headMask           = headMask & convn(double(tissueSum > 0.05), ...
+                headMask = headMask & convn(double(tissueSum > 0.05), ...
                     double(offsetX .^ 2 + offsetY .^ 2 + offsetZ .^ 2 <= 9), 'same') > 0;
                 % Sa2RAGE B1+, 1 where not valid
-                B1           = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                B1    = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                     'B1inMP2RAGE', 'Suffix', 'B1map')));
-                valid        = er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                valid = er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                     'B1valid', 'Suffix', 'mask')) > 0.5;
                 B1(~valid | B1 <= 0) = 1;
-                % R1 at every eta in the head voxels of this protocol
+                % R1 at every eta in the head voxels of this protocol; bank(:, iEta) holds the look-up tables of all
+                % B1+ at one eta, and er1.model.lookup_b1 interpolates linearly in B1+ between them
                 headIndex = find(headMask);
                 bank      = er1.model.lookup_table_bank(side, struct('B1', B1Grid, 'eta', etaGrid, 'R1', R1Grid));
                 R1Head    = zeros(numel(headIndex), nEta, 'single');
                 for iEta = 1:nEta
                     R1Head(:, iEta) = er1.model.lookup_b1(ATR(headIndex), B1(headIndex), bank(:, iEta), B1Grid);
                 end
-                % the reference itself: copy; other protocols: rigid NMI registration and trilinear sampling
+                % the reference itself: copy its head voxels into the rows of R1 (voxels outside its own mask: NaN)
                 if iProtocol == 1
                     [~, locationInHead]  = ismember(index, headIndex);
                     inside               = locationInHead > 0;
@@ -277,15 +312,22 @@ classdef eta_spatial
                     temporary(inside, :) = R1Head(locationInHead(inside), :);
                     R1(:, :, iProtocol)  = temporary;
                 else
+                    % other protocols: rigid NMI registration of |INV2| to the reference |INV2| (x: 3 translations [mm],
+                    % 3 rotations [rad])
                     protocolVolume = spm_vol(magnitudeFile(subject{1}, protocol));
                     x              = spm_coreg(referenceVolume, protocolVolume, struct('cost_fun', 'nmi', 'sep', ...
                         mapParameters.coregSep, 'tol', ...
                         parameters.b1Correction.coregTol));
+                    % position of every reference head voxel in the voxel grid of this protocol:
+                    % reference voxel -> reference world -> protocol world (rigid transform x) -> protocol voxel
                     coordinates  = (protocolVolume.mat \ spm_matrix(x(:)') * referenceVolume.mat) * voxelCoordinates;
+                    % support: trilinear interpolation of the protocol's head mask (1 inside, 0 outside); it is 1 only
+                    % where all eight neighbours used by the interpolation are inside the mask
                     sampleVolume = zeros(size(ATR));
                     sampleVolume(headIndex) = 1;
-                    support        = spm_sample_vol(sampleVolume, coordinates(1, :), coordinates(2, :), ...
+                    support      = spm_sample_vol(sampleVolume, coordinates(1, :), coordinates(2, :), ...
                         coordinates(3, :), 1)';
+                    % R1 of each eta, put back into a volume and sampled trilinearly at the reference voxels
                     for iEta = 1:nEta
                         sampleVolume(:)         = 0;
                         sampleVolume(headIndex) = R1Head(:, iEta);
@@ -299,28 +341,32 @@ classdef eta_spatial
                 end
                 clear ATR R1Head sampleVolume
             end
-            % cost per voxel and eta: variance of R1 over the protocols; voxels with all protocols kept
+            % --- eta of best agreement ---
+            % cost(voxel, eta): variance of R1 over the protocols; only voxels where every protocol has a value
             cost = var(R1, 0, 3);
             clear R1
             keep  = all(isfinite(cost), 2);
             cost  = cost(keep, :);
             index = index(keep);
-            % raw eta map: parabolic minimum of the cost over the eta grid
-            output              = niftiinfo(referenceVolume.fname);
-            output.Datatype     = 'single';
-            output.BitsPerPixel = 32;
+            % header of the output maps: the reference grid, single precision, unscaled
+            output                       = niftiinfo(referenceVolume.fname);
+            output.Datatype              = 'single';
+            output.BitsPerPixel          = 32;
             output.MultiplicativeScaling = 1;
             output.AdditiveOffset        = 0;
+            % raw eta map: parabolic minimum of the cost over the eta grid, voxel by voxel
             etaImage        = zeros(referenceVolume.dim, 'single');
             etaRaw          = argmin_parabola(cost, etaGrid);
             etaImage(index) = etaRaw;
             niftiwrite(etaImage, outFile('Raw'), output);
-            % smoothed eta map: cost smoothed (FWHM mm, normalised within the head) before the minimum
+            % smoothed eta map: the cost of every eta smoothed (FWHM mm) before the minimum is taken;
+            % dividing by the smoothed head indicator normalises the smoothing at the edge of the head
             voxelSize            = sqrt(sum(referenceVolume.mat(1:3, 1:3) .^ 2));
             headIndicator        = zeros(referenceVolume.dim);
             headIndicator(index) = 1;
             headSmoothed         = zeros(referenceVolume.dim);
             spm_smooth(headIndicator, headSmoothed, options.FWHM ./ voxelSize);
+            % smoothed(voxel, eta): normalised smoothed cost
             smoothed = zeros(size(cost), 'single');
             for iEta = 1:nEta
                 costVolume        = zeros(referenceVolume.dim);
@@ -330,7 +376,8 @@ classdef eta_spatial
                 smoothedValues    = smoothedValues ./ max(headSmoothed, eps);
                 smoothed(:, iEta) = smoothedValues(index);
             end
-            % minimum, curvature of the cost relative to its minimum, and the SD at the minimum
+            % minimum of the smoothed cost, then three maps: the eta at the minimum; the curvature of the cost relative
+            % to its minimum (how sharply eta is determined); the cross-protocol SD at the minimum
             [etaSmoothed, costMin, curvature] = argmin_parabola(smoothed, etaGrid);
             etaImage(:)     = 0;
             etaImage(index) = etaSmoothed;
@@ -354,11 +401,11 @@ classdef eta_spatial
         %   protocols agree, as a function of the position u along the slab (partition) axis. A slab profile of the
         %   excitation that the Sa2RAGE map does not capture scales the flip angles of all protocols alike,
         %   FA_eff = k(u) B1map FA. For each series (own grid; ATR is never interpolated) the GM (c1 > 0.9) and WM
-        %   (c2 > 0.9) voxels with a valid B1+ are binned by their normalised partition position u = (i - (N + 1) / 2) /
-        %   N (NIfTI dimension 1); in each bin (at least 500 voxels; up to nSample sampled) the ATR R1 at B1+ = k B1map
-        %   and the subject's tissue eta is computed for every k of a grid, and k(u) minimises the summed cross-protocol
-        %   SD of the GM and WM medians. Axis 'AP' bins along NIfTI dimension 2 instead, using only the central slab
-        %   (|u| < uLimit), so that k(u) does not enter.
+        %   (c2 > 0.9) voxels with a valid B1+ are binned by their normalised partition position
+        %   u = (i - (N + 1) / 2) / N (NIfTI dimension 1); in each bin (at least 500 voxels; up to nSample sampled) the
+        %   ATR R1 at B1+ = k B1map and the subject's tissue eta is computed for every k of a grid, and k(u) minimises
+        %   the summed cross-protocol SD of the GM and WM medians. Axis 'AP' bins along NIfTI dimension 2 instead,
+        %   using only the central slab (|u| < uLimit), so that k(u) does not enter.
         %
         %   Inputs
         %     config        struct of paths (default: er1.config.setup())
@@ -401,53 +448,63 @@ classdef eta_spatial
             selectedProtocols = arrayfun(@(k) protocols(strcmp({protocols.name}, slabParameters.protocols{k})), ...
                 1:numel(slabParameters.protocols));
             for subject = options.Subjects
+                % eta = [GM WM] of this subject, unless given by the option EtaTissue
                 subjectAnchors = anchors(anchors.subject == subject{1}, :);
                 eta            = [subjectAnchors.eta(subjectAnchors.tissue == "GM"), ...
                     subjectAnchors.eta(subjectAnchors.tissue == "WM")];
                 if isfield(options.EtaTissue, matlab.lang.makeValidName(subject{1}))
                     eta = options.EtaTissue.(matlab.lang.makeValidName(subject{1}));
                 end
-                % profile along the slab axis (RL) or, for comparison, along AP
+                % profile along the slab axis (LR) or, for comparison, along AP
                 for ax = options.Axes
-                    rng('default');                                 % SPM may have switched to the legacy generator
+                    % same random voxel samples in every run (SPM may have switched to the legacy generator)
+                    rng('default');
                     rng(slabParameters.seed);
+                    % medians(protocol, tissue (1 GM, 2 WM), bin, k): median R1 of the sampled voxels at scale K(k)
+                    % nVoxels(protocol, tissue, bin): voxels in the bin before sampling
                     medians = nan(numel(selectedProtocols), 2, nBins, numel(K));
                     nVoxels = zeros(numel(selectedProtocols), 2, nBins);
                     for iProtocol = 1:numel(selectedProtocols)
+                        % ATR, B1+ (with its valid mask) and GM, WM probabilities of this series, all in its own grid
                         protocol       = selectedProtocols(iProtocol);
                         [recon, side]  = er1.data.recon_files(config, subject{1}, protocol);
                         [I1, I2, info] = er1.data.read_complex(recon);
                         [~, ~, ATR]    = atr.model.contrasts(I1, I2);
                         clear I1 I2
-                        B1 = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                        B1      = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                             'B1inMP2RAGE', 'Suffix', 'B1map')));
                         B1Valid = er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
                             'B1valid', 'Suffix', 'mask')) > 0.5;
-                        tissueProbability  = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, subject{1}, ...
+                        tissueProbability = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, subject{1}, ...
                             protocol, n)), 1:2, ...
                             'UniformOutput', false);
-                        % u: position along the first (slab) axis as a fraction of the slab, -0.5 to 0.5
+                        % u: position along the first (slab) axis as a fraction of the slab, -0.5 to 0.5;
+                        % U is u for every voxel of the volume
                         nRead = size(ATR, 1);
                         u     = ((1:nRead)' - (nRead + 1) / 2) / nRead;
                         U     = repmat(u, [1 size(ATR, 2) size(ATR, 3)]);
-                        % AP: position along the second axis, within the central part of the slab only
+                        % AP: position along the second axis instead (U replaced), within the central part of the slab
+                        % only (|u| < uLimit), so that the slab profile k(u) does not enter
                         if strcmp(ax{1}, 'AP')
                             nPhase  = size(ATR, 2);
                             v       = ((1:nPhase) - (nPhase + 1) / 2) / nPhase;
                             B1Valid = B1Valid & abs(U) < slabParameters.uLimit;
                             U       = repmat(v, [nRead 1 size(ATR, 3)]);
                         end
-                        % per tissue and position bin: median R1 of a random sample of voxels at each k
+                        % per tissue and position bin: median R1 of a random sample of voxels at each scale k,
+                        % looked up with the tissue's eta and B1+ = k * B1map
                         for iTissue = 1:2
                             bank = er1.model.lookup_table_bank(side, struct('B1', B1Grid, 'eta', eta(iTissue), ...
                                 'R1', R1Grid));
                             mask = tissueProbability{iTissue} > parameters.tissueThreshold & B1Valid;
                             for iBin = 1:nBins
-                                index              = find(mask & U >= uEdges(iBin) & U < uEdges(iBin + 1));
+                                % voxels of this tissue in the bin; bins with fewer than nMin voxels stay NaN
+                                index = find(mask & U >= uEdges(iBin) & U < uEdges(iBin + 1));
                                 nVoxels(iProtocol, iTissue, iBin) = numel(index);
                                 if numel(index) < slabParameters.nMin
                                     continue
                                 end
+                                % at most nSample voxels, drawn at random
                                 index = index(randperm(numel(index), min(slabParameters.nSample, numel(index))));
                                 for iK = 1:numel(K)
                                     medians(iProtocol, iTissue, iBin, iK) = median(er1.model.lookup_b1(ATR(index), ...
@@ -458,10 +515,13 @@ classdef eta_spatial
                         end
                         fprintf('%s %s %s %s done\n', subject{1}, session{1}, protocol.name, ax{1});
                     end
-                    % per bin: the k with the smallest cross-protocol SD (GM + WM, and each tissue alone)
+                    % --- per bin: the k at which the protocols agree best ---
+                    % sd(tissue, bin, k): SD of the median R1 over the protocols; cost(bin, k): GM SD + WM SD
                     sd   = reshape(std(medians, 0, 1), 2, nBins, numel(K));
                     cost = reshape(sum(sd, 1), nBins, numel(K));
                     [kBest, kBestGm, kBestWm] = deal(nan(1, nBins));
+                    % the k of the smallest cost (GM + WM), and of the smallest SD of each tissue alone;
+                    % bins without data in every protocol stay NaN
                     for iBin = 1:nBins
                         if all(isfinite(cost(iBin, :)))
                             [~, i]      = min(cost(iBin, :));
@@ -480,22 +540,21 @@ classdef eta_spatial
                     end
                     % save the profile; the AP profile gets a suffix
                     slab   = nRead * sqrt(sum(info.Transform.T(1:3, 1) .^ 2));      % slab thickness [mm]
-                    output = struct('subject', subject{1}, 'session', session{1}, 'protocols', ...
-                        {slabParameters.protocols}, 'axis', ...
-                        ax{1}, ...
+                    output = struct('subject', subject{1}, 'session', session{1}, ...
+                        'protocols', {slabParameters.protocols}, 'axis', ax{1}, ...
                         'eta', eta, 'K', K, 'uedges', uEdges, 'med', medians, 'nvox', nVoxels, ...
-                        'kbest', kBest, 'kGM', kBestGm, ...
-                        'kWM', kBestWm, 'slabThickness_mm', slab);
+                        'kbest', kBest, 'kGM', kBestGm, 'kWM', kBestWm, 'slabThickness_mm', slab);
                     suffix = '';
                     if strcmp(ax{1}, 'AP')
                         suffix = '_AP';
                     end
                     jsonFile = sprintf('eta_slab_profile_%s_%s%s.json', session{1}, subject{1}, suffix);
                     writelines(jsonencode(output), fullfile(config.work, 'results', jsonFile));
-                    % bin centres, for the log
+                    % log: bin centre and best k of every bin
                     uCentres = 0.5 * (uEdges(1:end - 1) + uEdges(2:end));
-                    fprintf('%s %s %s k(u): %s\n', subject{1}, session{1}, ax{1}, strjoin(arrayfun(@(x, y) sprintf( ...
-                        '%+.2f:%.2f', x, y), uCentres, kBest, 'UniformOutput', false), ' '));
+                    binText  = arrayfun(@(uCentre, k) sprintf('%+.2f:%.2f', uCentre, k), uCentres, kBest, ...
+                        'UniformOutput', false);
+                    fprintf('%s %s %s k(u): %s\n', subject{1}, session{1}, ax{1}, strjoin(binText, ' '));
                 end
             end
         end
@@ -511,14 +570,17 @@ function atlasVolume = reference_atlas(config, subject, reference, parameters)
 file = er1.data.output_file(config, subject, reference, 'neuromorphometrics', 'Suffix', 'atlasref');
 % not yet made: SPM segmentation of the clipped R1 map, then the atlas pulled into native space
 if ~isfile(file)
+    % scratch folder, removed when the function ends (also after an error)
     work = tempname(fullfile(config.work, 'tmp'));
     mkdir(work);
     removeWork = onCleanup(@() rmdir(work, 's'));
-    source = er1.data.derivative(config, subject, reference, 'ATR1DB1c');
-    info   = niftiinfo(source);
+    % R1 map (B1+-corrected) clipped to a plausible range, so that outliers do not disturb the segmentation
+    source      = er1.data.derivative(config, subject, reference, 'ATR1DB1c');
+    info        = niftiinfo(source);
     clippedFile = fullfile(work, 'R1clip.nii');
     niftiwrite(single(min(max(niftiread(info), parameters.segmentation.clip(1)), parameters.segmentation.clip(2))), ...
         clippedFile, info);
+    % SPM unified segmentation with the six SPM tissue priors; only the inverse deformation (iy_) is written
     tissueProbabilityMapFile               = fullfile(spm('dir'), 'tpm', 'TPM.nii');
     m.spm.spatial.preproc.channel.vols     = {[clippedFile ',1']};
     m.spm.spatial.preproc.channel.biasreg  = parameters.segmentation.biasReg;
@@ -539,7 +601,7 @@ if ~isfile(file)
     m.spm.spatial.preproc.warp.write   = [1 0];
     spm_jobman('run', {m});
     clear m
-    % Neuromorphometrics labels into native space (nearest neighbour)
+    % Neuromorphometrics labels pulled into native space with the inverse deformation (interp 0 = nearest neighbour)
     m.spm.util.defs.comp{1}.def        = {fullfile(work, 'iy_R1clip.nii')};
     m.spm.util.defs.out{1}.pull.fnames = {fullfile(spm('dir'), 'tpm', 'labels_Neuromorphometrics.nii')};
     m.spm.util.defs.out{1}.pull.savedir.saveusr = {work};
@@ -555,6 +617,7 @@ atlasVolume = spm_vol(file);
 end
 
 function csvLines = group_lines(protocol, model, eta, R1, selected, groups, B1Voxels)
+% One CSV line per voxel group: protocol, model, eta, label, voxel count, median R1, median B1+ (empty groups skipped).
 csvLines = strings(0, 1);
 for iGroup = 1:numel(groups)
     groupMask = selected{iGroup};
@@ -568,11 +631,12 @@ end
 
 function [etaMin, costMin, curvature] = argmin_parabola(cost, etaGrid)
 % Minimum of each row of cost over etaGrid, refined by a parabola through three points.
+% Also returns the cost at the grid minimum and the second derivative of the cost there.
 [costMin, iMinimum] = min(cost, [], 2);
 nGrid               = numel(etaGrid);
-step    = etaGrid(2) - etaGrid(1);
-iMiddle = min(max(iMinimum, 2), nGrid - 1);
-iRow    = (1:size(cost, 1))';
+step                = etaGrid(2) - etaGrid(1);
+iMiddle             = min(max(iMinimum, 2), nGrid - 1);
+iRow                = (1:size(cost, 1))';
 % cost at the grid minimum and its two neighbours (one step inside at the grid edges)
 costLeft   = cost(sub2ind(size(cost), iRow, iMiddle - 1));
 costMiddle = cost(sub2ind(size(cost), iRow, iMiddle));
@@ -583,7 +647,7 @@ offset             = 0.5 * (costLeft - costRight) ./ curvatureNumerator;
 offset(~isfinite(offset) | abs(offset) > 1) = 0;
 etaMin = etaGrid(iMiddle)' + offset * step;
 % minima at the grid edges stay there
-etaMin(iMinimum == 1) = etaGrid(1);
+etaMin(iMinimum == 1)     = etaGrid(1);
 etaMin(iMinimum == nGrid) = etaGrid(end);
 curvature = double(curvatureNumerator) / step ^ 2;
 costMin   = double(costMin);

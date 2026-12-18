@@ -70,18 +70,18 @@ classdef eta_checks
             [~, ~, ATR]   = atr.model.contrasts(I1, I2);
             clear I1 I2
             % brain, GM and WM voxels; Sa2RAGE B1+ (1 where not valid)
-            tissueProbability   = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, options.Subject, ...
-                protocol, n)), 1:3, ...
-                'UniformOutput', false);
-            index    = find((tissueProbability{1} + tissueProbability{2} + tissueProbability{3}) ...
+            % (index lists the brain voxels; gmMask, wmMask and B1Voxels are over index)
+            tissueProbability = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, options.Subject, ...
+                protocol, n)), 1:3, 'UniformOutput', false);
+            index             = find((tissueProbability{1} + tissueProbability{2} + tissueProbability{3}) ...
                 > parameters.brainThreshold);
-            gmMask = tissueProbability{1}(index) > parameters.tissueThreshold;
-            wmMask = tissueProbability{2}(index) > parameters.tissueThreshold;
-            B1     = double(er1.data.read(er1.data.derivative(config, options.Subject, protocol, ...
+            gmMask            = tissueProbability{1}(index) > parameters.tissueThreshold;
+            wmMask            = tissueProbability{2}(index) > parameters.tissueThreshold;
+            B1                = double(er1.data.read(er1.data.derivative(config, options.Subject, protocol, ...
                 'B1inMP2RAGE', 'Suffix', 'B1map')));
-            B1Voxels      = B1(index);
+            B1Voxels          = B1(index);
             B1Voxels(B1Voxels <= 0) = 1;
-            % GM and WM medians of R1 for every eta of the list
+            % GM and WM medians of R1 for every eta of the list, one CSV line per eta
             bank = er1.model.lookup_table_bank(side, struct('B1', B1Grid, 'eta', etas, 'R1', R1Grid));
             for iEta = 1:numel(etas)
                 R1  = er1.model.lookup_b1(ATR(index), B1Voxels, bank(:, iEta), B1Grid);
@@ -140,6 +140,7 @@ classdef eta_checks
         % fixed random sample of voxels per tissue and B1+ bin (reproducible)
         rng('default');                                 % SPM may have switched to the legacy generator
         rng(vsB1Parameters.seed);
+        % medians(subject, protocol, tissue, bin, eta): median R1 of the sample; counts: voxels in the bin
         medians = nan(numel(options.Subjects), numel(names), numel(tissues), nBin, numel(etas));
         counts  = zeros(numel(options.Subjects), numel(names), numel(tissues), nBin);
         for iSubject = 1:numel(options.Subjects)
@@ -151,23 +152,25 @@ classdef eta_checks
                 [I1, I2]      = er1.data.read_complex(recon);
                 [~, ~, ATR]   = atr.model.contrasts(I1, I2);
                 clear I1 I2
-                B1      = double(er1.data.read(er1.data.derivative(config, subject, protocol, ...
+                B1       = double(er1.data.read(er1.data.derivative(config, subject, protocol, ...
                     'B1inMP2RAGE', 'Suffix', 'B1map')));
+                % tissue name -> SPM class number (c1 GM, c2 WM, c3 CSF), and its mask
                 classOf  = struct('GM', 1, 'WM', 2, 'CSF', 3);
                 isTissue = @(tissueName) er1.data.read(er1.data.tissue_file(config, subject, protocol, ...
                     classOf.(tissueName))) > parameters.tissueThreshold;
-                masks   = cellfun(isTissue, tissues, 'UniformOutput', false);
+                masks    = cellfun(isTissue, tissues, 'UniformOutput', false);
                 % sample of each tissue in each B1+ bin, and the number of voxels there
                 index = cell(numel(tissues), nBin);
                 for iTissue = 1:numel(tissues)
                     for iBin = 1:nBin
                         binVoxels = find(masks{iTissue} & B1 >= edges(iBin) & B1 < edges(iBin + 1));
                         counts(iSubject, iProtocol, iTissue, iBin) = numel(binVoxels);
-                        nKeep                        = min(vsB1Parameters.nSample, numel(binVoxels));
-                        index{iTissue, iBin}         = binVoxels(randperm(numel(binVoxels), nKeep));
+                        nKeep                                      = min(vsB1Parameters.nSample, numel(binVoxels));
+                        index{iTissue, iBin}                       = binVoxels(randperm(numel(binVoxels), nKeep));
                     end
                 end
-                % median R1 of every sample for every eta (bins with fewer than nMin voxels stay NaN)
+                % median R1 of every sample for every eta (bins with fewer than nMin voxels stay NaN); all samples
+                % are looked up at once and split again in the same order (offset counts through them)
                 sample = vertcat(index{:});                      % tissue fastest, then bin
                 bank   = er1.model.lookup_table_bank(side, struct('B1', B1Grid, 'eta', etas, 'R1', R1Grid));
                 for iEta = 1:numel(etas)
@@ -187,7 +190,7 @@ classdef eta_checks
                 fprintf('%s %s %s done\n', subject, options.Session, names{iProtocol});
             end
         end
-        % per subject, tissue and bin: the eta of minimal cross-protocol SD
+        % per subject, tissue and bin: the eta of minimal cross-protocol SD (SD over dimension 2, the protocols)
         centres       = 0.5 * (edges(1:end - 1) + edges(2:end));
         [best, sdMin] = deal(nan(numel(options.Subjects), numel(tissues), nBin));
         for iSubject = 1:numel(options.Subjects)
@@ -257,6 +260,7 @@ classdef eta_checks
             config (1, 1) struct        = er1.config.setup()
             options.Session (1, :) char = 'ses-1'
         end
+        % the k-eta scan at k = 1, interpolated on a fine eta grid below; eta0 is the default eta (model 0)
         parameters = er1.config.analysis(config);
         eta0       = parameters.eta;
         scan       = load_scan(config, options.Session);
@@ -276,33 +280,37 @@ classdef eta_checks
             medianFine = zeros(nProtocols, numel(tissues), numel(etaFine));
             for iProtocol = 1:nProtocols
                 for iTissue = 1:numel(tissues)
-                    medianFine(iProtocol, iTissue, :) = interp1(scan.E(:), squeeze(scan.med(iSubject, iProtocol, ...
-                        iTissue, iK, :)), ...
-                        etaFine, 'linear');
+                    medianFine(iProtocol, iTissue, :) = interp1(scan.E(:), ...
+                        squeeze(scan.med(iSubject, iProtocol, iTissue, iK, :)), etaFine, 'linear');
                 end
             end
             for leftOut = 1:nProtocols
-                % training protocols: all but leftOut; model 1: the eta of minimal summed GM + WM variance
+                % the eta (index j on etaFine) of each model, chosen on the training protocols (all but leftOut):
+                % model 0 eta0 (jDefault), model 1 the eta of minimal summed GM + WM variance (jJoint)
                 train         = setdiff(1:nProtocols, leftOut);
                 varianceOf    = @(iTissue) squeeze(var(medianFine(train, iTissue, :), 0, 1));
                 [~, jJoint]   = min(varianceOf(iGm) + varianceOf(iWm));
                 [~, jDefault] = min(abs(etaFine - eta0));
-                % model 2: the eta of minimal variance of this tissue; error of each model at the left-out protocol
+                % model 2: the eta of minimal variance of this tissue (jTissue); error of each model: median of the
+                % left-out protocol minus the mean of the training protocols, at the model's eta
                 for iTissue = 1:numel(tissues)
                     [~, jTissue] = min(varianceOf(iTissue));
                     errors       = @(j) medianFine(leftOut, iTissue, j) - mean(medianFine(train, iTissue, j));
-                    modelResults = [eta0 errors(jDefault); etaFine(jJoint) errors(jJoint); ...
+                    % one row per model 0, 1, 2: [eta error]
+                    modelResults = [
+                        eta0             errors(jDefault)
+                        etaFine(jJoint)  errors(jJoint)
                         etaFine(jTissue) errors(jTissue)];
                     for iModel = 1:3
                         rows(end + 1, 1) = sprintf('%s,%s,%s,%d,%.3f,%.5f', scan.subjects{iSubject}, ...
-                            scan.protocols{leftOut}, ...
-                            tissues{iTissue}, iModel - 1, modelResults(iModel, 1), modelResults(iModel, 2)); %#ok<AGROW>
+                            scan.protocols{leftOut}, tissues{iTissue}, iModel - 1, ...
+                            modelResults(iModel, 1), modelResults(iModel, 2)); %#ok<AGROW>
                     end
                     summaryText(end + 1) = sprintf(['%s %-6s %-3s | eta0 %+.4f | const eta %.3f %+.4f | ' ...
                         'tissue eta %.3f %+.4f'], scan.subjects{iSubject}, scan.protocols{leftOut}, ...
                         tissues{iTissue}, ...
-                        modelResults(1, 2), modelResults(2, 1), ...
-                        modelResults(2, 2), modelResults(3, 1), modelResults(3, 2)); %#ok<AGROW>
+                        modelResults(1, 2), modelResults(2, 1), modelResults(2, 2), ...
+                        modelResults(3, 1), modelResults(3, 2)); %#ok<AGROW>
                 end
             end
         end

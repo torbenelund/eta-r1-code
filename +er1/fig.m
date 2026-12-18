@@ -312,23 +312,28 @@ classdef fig
         elseif diff(displayWindow) > 0.1
             tickValues = displayWindow(1):0.1:displayWindow(2) + 1e-9;
             labels     = compose('%g', tickValues);
-            labels(abs(tickValues - mean(displayWindow)) < 0.08 * diff(displayWindow) & abs(tickValues ...
-                - displayWindow(1)) > 1e-9 & abs(tickValues - displayWindow(2)) > 1e-9) = {''};
+            % no number near the middle (room for the quantity), except at the ends
+            nearMiddle = abs(tickValues - mean(displayWindow)) < 0.08 * diff(displayWindow);
+            atEnd      = abs(tickValues - displayWindow(1)) <= 1e-9 | abs(tickValues - displayWindow(2)) <= 1e-9;
+            labels(nearMiddle & ~atEnd) = {''};
         else
             tickValues = displayWindow(1):0.01:displayWindow(2) + 1e-9;
             labels     = repmat({''}, size(tickValues));
-            k          = mod(round(tickValues / 0.01), 2) == 0;
-            k([1 end]) = true;
-            labels(k)  = compose('%g', tickValues(k));
+            % numbers at even hundredths and at both ends
+            isLabelled          = mod(round(tickValues / 0.01), 2) == 0;
+            isLabelled([1 end]) = true;
+            labels(isLabelled)  = compose('%g', tickValues(isLabelled));
         end
+        % built-in tick marks only; the numbers are drawn as text below
         set(axBar, 'YTick', [], 'XTick', tickValues, 'XTickLabel', {}, 'TickDir', 'out', 'FontSize', fontSize, ...
-            'Box', 'on', ...
-            'LineWidth', style.axesLineWidth, 'XLim', displayWindow, 'TickLength', [0.0055 / position(3) 0]);
-        % --- common baseline Drop cm below the bar (image(): y axis reversed, so below the bar is > yl(2)) ---
-        u   = get(fig, 'Units');
+            'Box', 'on', 'LineWidth', style.axesLineWidth, 'XLim', displayWindow, ...
+            'TickLength', [0.0055 / position(3) 0]);
+        % --- common baseline Drop cm below the bar (image(): y axis reversed, so below the bar is > yLimits(2)) ---
+        % figure size in cm (units restored afterwards)
+        figUnits = get(fig, 'Units');
         set(fig, 'Units', 'centimeters');
-        figCm  = get(fig, 'Position');
-        set(fig, 'Units', u);
+        figCm = get(fig, 'Position');
+        set(fig, 'Units', figUnits);
         barHeightCm = position(4) * figCm(4);                                   % bar height [cm]
         yLimits     = ylim(axBar);
         yBaseline   = yLimits(2) + options.Drop / barHeightCm * diff(yLimits);
@@ -340,8 +345,7 @@ classdef fig
         for iTick = 1:numel(tickValues)
             if ~isempty(labels{iTick})
                 text(axBar, tickValues(iTick), yBaseline, labels{iTick}, 'HorizontalAlignment', 'center', ...
-                    'VerticalAlignment', 'baseline', ...
-                    'Interpreter', style.interpreter, 'FontSize', fontSize);
+                    'VerticalAlignment', 'baseline', 'Interpreter', style.interpreter, 'FontSize', fontSize);
             end
         end
         % --- the quantity in the widest gap between labels, the one nearest the centre ---
@@ -464,7 +468,7 @@ classdef fig
         for k = 1:numel(entries)
             labels(k).Position(1) = xText;
             lineSpec              = entries(k).lineSpec;
-            marker = lineSpec(ismember(lineSpec, 'osdv^'));
+            marker                = lineSpec(ismember(lineSpec, 'osdv^'));
             if isempty(marker)
                 plot(overlay, xHandle, yCentre(k) * [1 1], lineSpec, entries(k).props{:});
             elseif strcmp(lineSpec, marker)
@@ -589,26 +593,27 @@ classdef fig
         function commonStyle = common(style)
         %COMMON Colours, markers and small layout helpers shared by the eta paper's figures.
         %   commonStyle = er1.fig.common(style) with style = er1.fig.style() returns
-        %     c.tissue.CSF/GM/WM   tissue colours; c.subMarker   markers of subjects 1-3 (o, s, d)
-        %     c.muted, c.grid      colours
-        %     c.row_axes(fig, widthRatios, [left right bottom top], wspace)   one row of axes (as matplotlib)
-        %     c.labels(a, xlabel, ylabel, title)   axis style, labels and a left-aligned panel title
+        %     .tissue.CSF/GM/WM   tissue colours
+        %     .subMarker          markers of subjects 1-3 (o, s, d)
+        %     .muted, .grid       colours
+        %     .row_axes(fig, widthRatios, [left right bottom top], wspace)   one row of axes (as matplotlib)
+        %     .labels(ax, xLabel, yLabel, titleText)   axis style, labels and a left-aligned panel title
         %
         %   See also er1.fig.style.
-
-        % tissue colours, subject markers and the helpers below
 
         arguments
             style (1, 1) struct
         end
-        hex         = @er1.fig.hex_to_rgb;
+        % tissue colours, subject markers and the helpers below
+        hex                   = @er1.fig.hex_to_rgb;
         commonStyle.tissue    = struct('CSF', hex('#2a78d6'), 'GM', hex('#7a7a74'), 'WM', hex('#c2185b'));
         commonStyle.subMarker = {'o', 's', 'd'};
         commonStyle.muted     = hex('#6b6b6b');
         commonStyle.grid      = hex('#e3e3e0');
         commonStyle.ink       = style.ink;
         commonStyle.row_axes  = @row_axes;
-        commonStyle.labels    = @(ax, x, y, textValue) labels(ax, x, y, textValue, style, commonStyle.grid);
+        commonStyle.labels    = @(ax, xLabel, yLabel, titleText) labels(ax, xLabel, yLabel, titleText, style, ...
+            commonStyle.grid);
         end
 
     end
@@ -629,31 +634,32 @@ left   = extent(1);
 right  = extent(2);
 bottom = extent(3);
 top    = extent(4);
-nAxes = numel(ratios);
-unit  = (right - left) / (sum(ratios) + wspace * mean(ratios) * (nAxes - 1));
-gap   = wspace * mean(ratios) * unit;
-ax    = gobjects(1, nAxes);
-x     = left;
+% width of one ratio unit, so that the axes and the gaps fill the extent
+nAxes  = numel(ratios);
+unit   = (right - left) / (sum(ratios) + wspace * mean(ratios) * (nAxes - 1));
+gap    = wspace * mean(ratios) * unit;
+ax     = gobjects(1, nAxes);
+xLeft  = left;
 for k = 1:nAxes
-    ax(k) = axes(fig, 'Units', 'normalized', 'Position', [x bottom ratios(k) * unit top - bottom]);
+    ax(k) = axes(fig, 'Units', 'normalized', 'Position', [xLeft bottom ratios(k) * unit top - bottom]);
     hold(ax(k), 'on');
-    x = x + ratios(k) * unit + gap;
+    xLeft = xLeft + ratios(k) * unit + gap;
 end
 end
 
-function labels(ax, x, y, textValue, style, gridColour)
-% Axis style of the eta figures with grid, labels and a left-aligned title.
+function labels(ax, xLabel, yLabel, titleText, style, gridColour)
+% Axis style of the eta figures with grid, labels and a left-aligned title ('' leaves a label out).
 set(ax, 'Box', 'off', 'TickDir', 'out', 'LineWidth', style.axesLineWidth, 'XColor', style.ink, 'YColor', style.ink, ...
     'FontSize', style.fontSize.tick, 'TickLabelInterpreter', style.interpreter, 'XGrid', 'on', 'YGrid', 'on', ...
     'GridColor', gridColour, 'GridAlpha', 1, 'Layer', 'bottom');
-if ~isempty(x)
-    xlabel(ax, x, 'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'Color', style.ink);
+if ~isempty(xLabel)
+    xlabel(ax, xLabel, 'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'Color', style.ink);
 end
-if ~isempty(y)
-    ylabel(ax, y, 'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'Color', style.ink);
+if ~isempty(yLabel)
+    ylabel(ax, yLabel, 'Interpreter', style.interpreter, 'FontSize', style.fontSize.base, 'Color', style.ink);
 end
-if ~isempty(textValue)
-    title(ax, textValue, 'Interpreter', style.interpreter, 'FontSize', style.fontSize.title, 'FontWeight', 'normal', ...
+if ~isempty(titleText)
+    title(ax, titleText, 'Interpreter', style.interpreter, 'FontSize', style.fontSize.title, 'FontWeight', 'normal', ...
         'Color', style.ink, 'HorizontalAlignment', 'left', 'Units', 'normalized', 'Position', [0 1.02 0]);
 end
 end
