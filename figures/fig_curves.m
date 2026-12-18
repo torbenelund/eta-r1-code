@@ -198,9 +198,10 @@ classdef fig_curves
         %
         %   Rows: the models M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+, eta 0.96) and ME (B1+ and linear eta(R1)). Left:
         %   brain R1 histograms of one subject for every protocol of the session (ses-2: the 0.6 mm protocols from the
-        %   noise-matched NLM maps, C900 of that session dashed grey). Right: CSF, GM and WM medians of every protocol
-        %   relative to the mean over protocols, per subject (groups of three), with the cross-protocol SD in 10^-3 s^-1
-        %   (unfiltered maps).
+        %   noise-matched NLM maps, C900 of that session dashed grey), with the mean over the protocols of that
+        %   subject's tissue medians as a dotted line and its value under the axis. Right: CSF, GM and WM medians of
+        %   every protocol relative to the mean over protocols, per subject (groups of three), with the cross-protocol
+        %   SD in 10^-3 s^-1 (unfiltered maps).
         %
         %   Inputs
         %     config       struct of paths (default: er1.config.setup())
@@ -322,10 +323,31 @@ classdef fig_curves
                 patch(axLeft, tissueRange([1 2 2 1]), yLimits([1 1 2 2]), style.tissue.(tissueNames{iTissueRange}), ...
                     'FaceAlpha', 0.45, 'EdgeColor', 'none');
                 if i == 1
-                    text(axLeft, mean(tissueRange), yLimits(1) + 0.995 * diff(yLimits), tissueNames{iTissueRange}, ...
-                        'FontSize', style.fontSize.base, 'Color', [0.35 0.35 0.35], 'HorizontalAlignment', 'center', ...
-                        'VerticalAlignment', 'top', 'Interpreter', style.interpreter);
+                    % tissue name in the upper right corner of its band
+                    text(axLeft, tissueRange(2) - 0.012, yLimits(1) + 0.985 * diff(yLimits), ...
+                        tissueNames{iTissueRange}, ...
+                        'FontSize', style.fontSize.base, ...
+                        'Color', [0.35 0.35 0.35], ...
+                        'HorizontalAlignment', 'right', ...
+                        'VerticalAlignment', 'top', ...
+                        'Interpreter', style.interpreter);
                 end
+            end
+            % tissue mean: the mean over the protocols of this subject's tissue medians in this model, as a dotted
+            % line in a dark tissue colour, its value written under the axis
+            subjectMedians = numbers.medians.(subjectField).(sessionKey);
+            for iTissueRange = 1:3
+                tissueName = tissueNames{iTissueRange};
+                tissueMean = mean(cellfun(@(protocolName) subjectMedians.(protocolName).(model).(tissueName), names));
+                meanColour = 0.55 * style.tissue.(tissueName);
+                plot(axLeft, [tissueMean tissueMean], yLimits, ':', 'LineWidth', 1.0, 'Color', meanColour);
+                text(axLeft, tissueMean, yLimits(1), sprintf('$%.2f$', tissueMean), ...
+                    'HorizontalAlignment', 'center', ...
+                    'VerticalAlignment', 'top', ...
+                    'Clipping', 'off', ...
+                    'FontSize', style.fontSize.tick, ...
+                    'Color', meanColour, ...
+                    'Interpreter', style.interpreter);
             end
             plot(axLeft, xLimits, [0 0], '-', 'Color', [0.55 0.55 0.55], 'LineWidth', 0.6);
             uistack(findobj(axLeft.Children, 'Type', 'patch'), 'bottom');
@@ -411,30 +433,46 @@ classdef fig_curves
         overlay = axes(fig, 'Units', 'normalized', 'Position', [0 top 1 1 - top], 'Visible', 'off', ...
             'XLim', [0 1], 'YLim', [0 1]);
         hold(overlay, 'on');
-        % protocol keys, one slot each, then the subject symbols
-        nProtocols = numel(names);
-        slot       = 0.10;
-        x0         = 0.5 - (nProtocols + 1.3) * slot / 2;
-        for k = 1:nProtocols
+        % protocol keys and the tissue-mean key, packed by the width of their texts and centred over the histograms
+        keyLength = 0.025;                                       % length of a key line
+        keyGap    = 0.006;                                       % between a key line and its text
+        entryGap  = 0.022;                                       % between two entries
+        keys      = cell(1, 0);                                  % {line style, colour, label} per entry
+        for k = 1:numel(names)
             labelText = er1.fig.protocol_label(names{k});
             lineStyle = '-';
             if isRepeat(k)
                 labelText = 'C$_{900}$ (0.9 mm)';
                 lineStyle = '--';
             end
-            xSlot = x0 + (k - 1) * slot;
-            plot(overlay, xSlot + [0 0.025], [0.55 0.55], lineStyle, 'Color', colour(k), 'LineWidth', 1.2);
-            textHandle = text(overlay, xSlot + 0.032, 0.55, labelText, 'Interpreter', style.interpreter, ...
-                'FontSize', style.fontSize.base, 'Color', ink, 'VerticalAlignment', 'middle');
+            keys{end + 1} = {lineStyle, colour(k), labelText}; %#ok<AGROW>
         end
-        % subject key after the last label
-        xSlot = max(x0 + nProtocols * slot, textHandle.Extent(1) + textHandle.Extent(3) + 0.03);
+        keys{end + 1} = {':', [0.35 0.35 0.35], 'tissue mean'};
+        % drawn from x = 0, then moved as a group
+        keyHandles = gobjects(0);
+        xNext      = 0;
+        for iKey = 1:numel(keys)
+            keyHandles(end + 1) = plot(overlay, xNext + [0 keyLength], [0.55 0.55], keys{iKey}{1}, ...
+                'Color', keys{iKey}{2}, 'LineWidth', 1.2); %#ok<AGROW>
+            keyHandles(end + 1) = text(overlay, xNext + keyLength + keyGap, 0.55, keys{iKey}{3}, ...
+                'Interpreter', style.interpreter, ...
+                'FontSize', style.fontSize.base, ...
+                'Color', ink, ...
+                'VerticalAlignment', 'middle'); %#ok<AGROW>
+            xNext = keyHandles(end).Extent(1) + keyHandles(end).Extent(3) + entryGap;
+        end
+        shift_handles(keyHandles, left + widths(1) / 2 - (xNext - entryGap) / 2);
+
+        % subject key (three symbols and a text) centred over the median column
+        subjectHandles = gobjects(0);
         for iSubject = 1:3
-            plot(overlay, xSlot + 0.003 + (iSubject - 1) * 0.013, 0.55, subjectMarker{iSubject}, 'Color', ink, ...
-                'MarkerFaceColor', 'w', 'MarkerSize', 4);
+            subjectHandles(end + 1) = plot(overlay, 0.003 + (iSubject - 1) * 0.013, 0.55, subjectMarker{iSubject}, ...
+                'Color', ink, 'MarkerFaceColor', 'w', 'MarkerSize', 4); %#ok<AGROW>
         end
-        text(overlay, xSlot + 0.040, 0.55, 'subject 1--3', 'Interpreter', style.interpreter, ...
+        subjectHandles(end + 1) = text(overlay, 0.040, 0.55, 'subject 1--3', 'Interpreter', style.interpreter, ...
             'FontSize', style.fontSize.base, 'Color', ink, 'VerticalAlignment', 'middle');
+        subjectWidth = subjectHandles(end).Extent(1) + subjectHandles(end).Extent(3);
+        shift_handles(subjectHandles, left + widths(1) + gapWidth + widths(2) / 2 - subjectWidth / 2);
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', file));
         close(fig);
         end
@@ -1235,6 +1273,17 @@ for axLegend = overlayAxes
     end
     for textHandle = findobj(axLegend, 'Type', 'text')'
         textHandle.Position(1) = textHandle.Position(1) + shift;
+    end
+end
+end
+
+function shift_handles(handles, shift)
+% Shift lines and texts of one legend group by shift (normalised units of their axes).
+for handle = handles
+    if isa(handle, 'matlab.graphics.primitive.Text')
+        handle.Position(1) = handle.Position(1) + shift;
+    else
+        handle.XData = handle.XData + shift;
     end
 end
 end
