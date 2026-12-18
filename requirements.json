@@ -1,5 +1,5 @@
 {
-  "toolbox": {"name": "atr-toolbox", "version": "1.0.1", "url": "https://github.com/torbenelund/atr-toolbox", "doi": "10.5281/zenodo.25242163"},
+  "toolbox": {"name": "atr-toolbox", "version": "2.0.0", "url": "https://github.com/torbenelund/atr-toolbox", "doi": "10.5281/zenodo.25207924"},
   "data": {"name": "ds-atr-mp2rage", "repository": "OpenNeuro", "accession": "ds009211", "snapshot": "1.0.1", "doi": "10.18112/openneuro.ds009211.v1.0.1",
            "derivatives": ["atr-toolbox", "cat12"]},
   "spm": {"name": "SPM25", "url": "https://www.fil.ion.ucl.ac.uk/spm/"},

@@ -1,6 +1,6 @@
 classdef eta_fit
 %ETA_FIT Eta paper, pipeline: the eta scans, the pooled eta(R1) line and the R1 maps of model ME.
-%   Static methods, one per step, called as eta_fit.<name>(config, ...); help eta_fit.<name> gives the details.
+%   Static methods, one per step, called as er1.eta_fit.<name>(config, ...); help er1.eta_fit.<name> gives the details.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
@@ -8,42 +8,53 @@ classdef eta_fit
     methods (Static)
 
         function scan = eta_scan(config, options)
-        %ETA_SCAN Eta paper: which (B1+ scale k, inversion efficiency eta) makes the protocols of a session agree?
-        %   scan = eta_fit.eta_scan(config) scans, per subject and tissue, a global scale k of the Sa2RAGE B1+ map (a
-        %   calibration error of the Sa2RAGE or its model) and the inversion efficiency eta of the ATR look-up. For
-        %   every series of the session (each in its own grid: ATR is never interpolated) a random sample of nSample
-        %   voxels with a valid B1+ is taken per tissue (CSF: c3 > 0.95 and R1 < 0.4 in the B1+-corrected ATR map of the
-        %   toolbox; GM: c1 > 0.9; WM: c2 > 0.9) and converted to R1 at B1+ = k B1map and eta (er1.model.lookup_b1); the
-        %   median per series and the cross-protocol SD are stored for every (k, eta). The scan also derives the eta(R1)
-        %   anchors of each subject (k = 1; eta_fit.eta_scan part 2): for each tissue the eta that minimises the
-        %   cross-protocol variance of the medians (interpolated on a 0.001 grid) and the mean R1 there, with their
-        %   range over leave-one-protocol-out folds and a cross-subject test. eta_fit.eta_line fits the eta(R1) lines
-        %   through these anchors.
+        %ETA_SCAN Which (B1+ scale k, inversion efficiency eta) makes the protocols of a session agree?
+        %   scan = er1.eta_fit.eta_scan(config)
+        %   scan = er1.eta_fit.eta_scan(config, Name, Value)
         %
-        %   Options: Session ('ses-1'; 'ses-2' for the 0.6 mm session with its C900), Subjects, UseB1 (true; false:
-        %   B1+ = 1 everywhere).
+        %   Scans, per subject and tissue, a global scale k of the Sa2RAGE B1+ map (a calibration error of the Sa2RAGE
+        %   or its model) and the inversion efficiency eta of the ATR look-up. For every series of the session (each in
+        %   its own grid: ATR is never interpolated) a random sample of nSample voxels with a valid B1+ is taken per
+        %   tissue (CSF: c3 > 0.95 and R1 < 0.4 in the B1+-corrected ATR map of the toolbox; GM: c1 > 0.9; WM: c2 > 0.9)
+        %   and converted to R1 at B1+ = k B1map and eta (er1.model.lookup_b1); the median per series and the
+        %   cross-protocol SD are stored for every (k, eta). Part 2 derives the eta(R1) anchors of each subject (k = 1):
+        %   for each tissue the eta that minimises the cross-protocol variance of the medians (interpolated on a 0.001
+        %   grid) and the mean R1 there, with their range over leave-one-protocol-out folds and a cross-subject test.
+        %   er1.eta_fit.eta_line fits the eta(R1) lines through these anchors. Grids and sample sizes: etaScan of
+        %   config/analysis.json.
         %
-        %   Reads:  recon (complex INV1/INV2, sidecars); derivatives B1inMP2RAGE, B1valid, ATR1DB1c,
-        %           R1seg c1-c3
-        %   Writes: results/eta_kscan_<ses>[_noB1].{mat,txt}; for UseB1 also results/eta_anchors_<ses>.{csv,txt}
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
         %
-        %   See also eta_fit.eta_line, er1.model.lookup_table_bank, er1.model.lookup_b1.
+        %   Options
+        %     'Session'     'ses-1' (default) or 'ses-2' (the 0.6 mm session with its C900)
+        %     'Subjects'    subjects (default all three)
+        %     'UseB1'       false sets B1+ = 1 everywhere (default true)
+        %
+        %   Outputs
+        %     scan          struct of the scan: K, eta, the medians and SDs per subject, tissue, protocol, k and eta
+        %     files         results/eta_kscan_<ses>[_noB1].{mat,txt}; with UseB1 also
+        %                   results/eta_anchors_<ses>.{csv,txt}
+        %
+        %   Reads: the complex images and sidecars; derivatives B1inMP2RAGE, B1valid, ATR1DB1c, R1seg c1-c3.
+        %
+        %   See also er1.eta_fit.eta_line, er1.model.lookup_table_bank, er1.model.lookup_b1.
 
         arguments
-            config (1, 1) struct                                                         = er1_setup()
+            config (1, 1) struct                                                         = er1.config.setup()
             options.Session (1, :) char {mustBeMember(options.Session, {'ses-1', 'ses-2'})} = 'ses-1'
             options.Subjects cell        = {'sub-01', 'sub-02', 'sub-03'}
             options.UseB1 (1, 1) logical = true
         end
         % settings: grids of the B1+ scale k and of eta, look-up grids, protocols of the session
-        parameters     = er1.io.analysis_config(config);
+        parameters     = er1.config.analysis(config);
         scanParameters = parameters.etaScan;
-        K              = grid(scanParameters.kGrid);
-        etaValues      = grid(scanParameters.etaGrid);
-        B1Grid         = grid(scanParameters.B1Grid);
+        K              = er1.util.grid(scanParameters.kGrid);
+        etaValues      = er1.util.grid(scanParameters.etaGrid);
+        B1Grid         = er1.util.grid(scanParameters.B1Grid);
         R1Grid         = (scanParameters.R1Range(1):scanParameters.R1Step:scanParameters.R1Range(2))';
         names          = scanParameters.protocols.(strrep(options.Session, '-', '_'))(:)';
-        protocols      = er1.io.protocols(config, options.Session);
+        protocols      = er1.config.protocols(config, 'Session', options.Session);
         tissues        = {'CSF', 'GM', 'WM'};
         % fixed random sample of voxels per tissue (reproducible)
         rng('default');                                 % SPM may have switched to the legacy generator
@@ -54,32 +65,31 @@ classdef eta_fit
             for iProtocol = 1:numel(names)
                 % complex ATR of this protocol
                 protocol      = protocols(strcmp({protocols.name}, names{iProtocol}));
-                [recon, side] = er1.io.recon_files(config, subject, protocol);
-                I1            = complex(double(niftiread(recon.inv1Real)), double(niftiread(recon.inv1Imag)));
-                I2            = complex(double(niftiread(recon.inv2Real)), double(niftiread(recon.inv2Imag)));
-                [~, ~, ATR]   = er1.model.contrasts(I1, I2);
+                [recon, side] = er1.data.recon_files(config, subject, protocol);
+                [I1, I2]      = er1.data.read_complex(recon);
+                [~, ~, ATR]   = atr.model.contrasts(I1, I2);
                 clear I1 I2
                 % Sa2RAGE B1+ and the R1 map used for the CSF mask; without B1+: B1+ = 1 everywhere
                 if options.UseB1
-                    B1   = double(er1.io.read_nifti(er1.io.find_derivative(config, subject, protocol, ...
-                        'B1inMP2RAGE', 'B1map')));
-                    B1Valid   = er1.io.read_nifti(er1.io.find_derivative(config, subject, protocol, 'B1valid', ...
-                        'mask')) > 0.5;
-                    Rcsf = er1.io.read_nifti(er1.io.find_derivative(config, subject, protocol, 'ATR1DB1c'));
+                    B1        = double(er1.data.read(er1.data.derivative(config, subject, protocol, ...
+                        'B1inMP2RAGE', 'Suffix', 'B1map')));
+                    B1Valid   = er1.data.read(er1.data.derivative(config, subject, protocol, ...
+                        'B1valid', 'Suffix', 'mask')) > 0.5;
+                    R1Csf     = er1.data.read(er1.data.derivative(config, subject, protocol, 'ATR1DB1c'));
                 else
                     B1      = ones(size(ATR));
                     B1Valid = true(size(ATR));
-                    Rcsf    = er1.io.read_nifti(er1.io.find_derivative(config, subject, protocol, 'ATR1D'));
+                    R1Csf   = er1.data.read(er1.data.derivative(config, subject, protocol, 'ATR1D'));
                 end
                 % tissue masks: CSF (strict threshold and low R1), GM, WM
-                tissueProbability     = arrayfun(@(n) er1.io.read_nifti(er1.io.tissue_file(config, subject, ...
+                tissueProbability     = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, subject, ...
                     protocol, n)), 1:3, ...
                     'UniformOutput', false);
-                masks = {tissueProbability{3} > scanParameters.csfThreshold & Rcsf < scanParameters.csfMaxR1, ...
+                masks = {tissueProbability{3} > scanParameters.csfThreshold & R1Csf < scanParameters.csfMaxR1, ...
                     tissueProbability{1} > parameters.tissueThreshold, ...
                     tissueProbability{2} > parameters.tissueThreshold};
                 % median R1 of each tissue sample for every (k, eta): look-ups for all eta, B1+ scaled by k
-                bank  = er1.model.lookup_table_bank(side, B1Grid, etaValues, R1Grid);
+                bank  = er1.model.lookup_table_bank(side, struct('B1', B1Grid, 'eta', etaValues, 'R1', R1Grid));
                 for iTissue = 1:numel(tissues)
                     index     = find(masks{iTissue} & B1Valid);
                     index     = index(randperm(numel(index), min(scanParameters.nSample, numel(index))));
@@ -114,21 +124,29 @@ classdef eta_fit
         end
 
         function etaLine = eta_line(config)
-        %ETA_LINE The linear eta(R1) lines used for the corrected maps (model ME), written to results/eta_line.json.
-        %   etaLine = eta_fit.eta_line(config) fits the effective inversion efficiency eta(R1) = a + b R1 through the
-        %   tissue anchors of eta_fit.eta_scan (results/eta_anchors_ses-1.csv: CSF, GM and WM of three subjects): the
-        %   line pooled over the three subjects (applied at 0.6 mm) and, for each subject, the line fitted on the other
-        %   two (leave-one-subject-out, applied at 0.9 mm). Each line is stored as its two anchors at R1 = anchorR1
-        %   (0.05 and 2.0 s^-1), between which atr-toolbox interpolates and outside which it is constant. Also stored:
-        %   the line through each subject's own three anchors and the RMS residual of the pooled line.
+        %ETA_LINE The linear eta(R1) lines used for the corrected maps (model ME).
+        %   etaLine = er1.eta_fit.eta_line(config)
         %
-        %   Reads:  results/eta_anchors_ses-1.csv (eta_fit.eta_scan)
-        %   Writes: results/eta_line.json
+        %   Fits the effective inversion efficiency eta(R1) = a + b R1 through the tissue anchors of
+        %   er1.eta_fit.eta_scan (CSF, GM and WM of three subjects): the line pooled over the three subjects (applied at
+        %   0.6 mm) and, for each subject, the line fitted on the other two (leave-one-subject-out, applied at 0.9 mm).
+        %   Each line is stored as its two anchors at R1 = anchorR1 (0.05 and 2.0 s^-1), between which atr-toolbox
+        %   interpolates and outside which it is constant. Also stored: the line through each subject's own three
+        %   anchors and the RMS residual of the pooled line.
         %
-        %   See also eta_fit.eta_scan.
+        %   Inputs
+        %     config     struct of paths (default: er1.config.setup())
+        %
+        %   Outputs
+        %     etaLine    struct of the lines (pooled, leave-one-subject-out, per subject) and the residual
+        %     file       results/eta_line.json
+        %
+        %   Reads: results/eta_anchors_ses-1.csv (er1.eta_fit.eta_scan).
+        %
+        %   See also er1.eta_fit.eta_scan, atr.eta.make_line.
 
         arguments
-            config (1, 1) struct = er1_setup()
+            config (1, 1) struct = er1.config.setup()
         end
         data              = jsondecode(fileread(fullfile(config.repoRoot, 'config', 'protocols.json')));
         subjects          = cellstr(data.subjects)';
@@ -163,44 +181,52 @@ classdef eta_fit
         end
 
         function eta_tissue(config, options)
-        %ETA_TISSUE Eta paper, model MT: ATR R1 with the Sa2RAGE B1+ and one inversion efficiency per tissue.
-        %   eta_fit.eta_tissue(config) computes, for every 0.9 mm series of ses-1, the ATR R1 with a voxel eta that
-        %   mixes the subject's tissue eta by the tissue fractions of the R1 segmentation, eta = (c3 eta_CSF + c1 eta_GM
-        %   + c2 eta_WM) / (c1 + c2 + c3)   (the default eta where c1 + c2 + c3 < 0.05), with the tissue eta of
-        %   eta_fit.eta_scan (results/eta_anchors_ses-1.csv, the subject's own anchors) and the B1+ of the toolbox (B1+
-        %   <= 0 set to 1). R1 is bilinear in (B1+, eta) between look-up tables on the grids of config/analysis.json
-        %   (etaTissue).
-        %   Options: Subjects, Protocols (the five 0.9 mm protocols and C900Normal), Overwrite (false), EtaTissue (a
-        %   struct sub_01 = [CSF GM WM], ... that replaces the anchors).
+        %ETA_TISSUE ATR R1 with the Sa2RAGE B1+ and one inversion efficiency per tissue.
+        %   er1.eta_fit.eta_tissue(config)
+        %   er1.eta_fit.eta_tissue(config, Name, Value)
         %
-        %   Reads:  recon (complex INV1/INV2, sidecars); derivatives B1inMP2RAGE, head mask, R1seg c1-c3;
-        %           results/eta_anchors_ses-1.csv
-        %   Writes: derivatives desc-ATR1DEta R1map
+        %   For every 0.9 mm series of ses-1, the ATR R1 with a voxel eta that mixes the subject's tissue eta by the
+        %   tissue fractions of the R1 segmentation, eta = (c3 eta_CSF + c1 eta_GM + c2 eta_WM) / (c1 + c2 + c3) (the
+        %   default eta where c1 + c2 + c3 < 0.05), with the tissue eta of er1.eta_fit.eta_scan (the subject's own
+        %   anchors) and the B1+ of the toolbox (B1+ <= 0 set to 1). R1 is bilinear in (B1+, eta) between look-up tables
+        %   on the grids of config/analysis.json (etaTissue).
         %
-        %   See also eta_fit.eta_scan, eta_fit.eta_line.
+        %   Inputs
+        %     config         struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Subjects'     subjects (default all three)
+        %     'Protocols'    series (default the five 0.9 mm protocols and C900Normal)
+        %     'Overwrite'    true remakes maps that exist (default false)
+        %     'EtaTissue'    struct sub_01 = [CSF GM WM], ... that replaces the anchors (default: the anchors)
+        %
+        %   Outputs (files)
+        %     derivatives desc-ATR1DEta R1map of every series
+        %
+        %   Reads: the complex images and sidecars; derivatives B1inMP2RAGE, head mask, R1seg c1-c3;
+        %   results/eta_anchors_ses-1.csv.
+        %
+        %   See also er1.eta_fit.eta_scan, er1.eta_fit.eta_line.
 
         arguments
-            config (1, 1) struct             = er1_setup()
+            config (1, 1) struct             = er1.config.setup()
             options.Subjects cell            = {'sub-01', 'sub-02', 'sub-03'}
             options.Protocols cell           = {'A900', 'B900', 'C900', 'D900', 'E900', 'C900Normal'}
             options.Overwrite (1, 1) logical = false
             options.EtaTissue struct         = struct()
         end
         % settings: grids of B1+, eta and R1 of the bilinear look-up; the tissue eta of each subject
-        parameters       = er1.io.analysis_config(config);
+        parameters       = er1.config.analysis(config);
         tissueParameters = parameters.etaTissue;
-        B1Grid           = tissueParameters.B1Grid(1) ...
-            + (0:round((tissueParameters.B1Grid(3) - tissueParameters.B1Grid(1)) / tissueParameters.B1Grid(2))) ...
-            * tissueParameters.B1Grid(2);
-        etaGrid = tissueParameters.etaGrid(1) ...
-            + (0:round((tissueParameters.etaGrid(3) - tissueParameters.etaGrid(1)) / tissueParameters.etaGrid(2))) ...
-            * tissueParameters.etaGrid(2);
-        R1Grid  = (tissueParameters.R1Range(1):tissueParameters.R1Step:tissueParameters.R1Range(2))';
-        anchors = readtable(er1.io.find_result(config, 'eta_anchors_ses-1.csv'), 'TextType', 'string');
+        B1Grid           = er1.util.grid(tissueParameters.B1Grid);
+        etaGrid          = er1.util.grid(tissueParameters.etaGrid);
+        R1Grid           = (tissueParameters.R1Range(1):tissueParameters.R1Step:tissueParameters.R1Range(2))';
+        grids            = struct('B1', B1Grid, 'eta', etaGrid, 'R1', R1Grid);
+        anchors          = readtable(er1.data.result_file(config, 'eta_anchors_ses-1.csv'), 'TextType', 'string');
         if isnumeric(anchors.subject)
             anchors.subject = compose("sub-%02d", anchors.subject);
         end
-        protocols = er1.io.protocols(config, 'ses-1');
+        protocols = er1.config.protocols(config, 'Session', 'ses-1');
         for subject = options.Subjects
             subjectAnchors = anchors(anchors.subject == subject{1}, :);
             etaTissue      = [subjectAnchors.eta(subjectAnchors.tissue == "CSF"), ...
@@ -211,20 +237,18 @@ classdef eta_fit
             % per protocol: one map, skipped if it exists
             for name = options.Protocols
                 protocol = protocols(strcmp({protocols.name}, name{1}));
-                outFile  = er1.io.derivative_file(config, subject{1}, protocol, 'ATR1DEta');
+                outFile  = er1.data.output_file(config, subject{1}, protocol, 'ATR1DEta');
                 if isfile(outFile) && ~options.Overwrite
                     continue
                 end
                 % complex ATR of this protocol
-                started       = tic;
-                [recon, side] = er1.io.recon_files(config, subject{1}, protocol);
-                info          = niftiinfo(recon.inv1Real);
-                I1            = complex(double(niftiread(info)), double(niftiread(recon.inv1Imag)));
-                I2            = complex(double(niftiread(recon.inv2Real)), double(niftiread(recon.inv2Imag)));
-                [~, ~, ATR]   = er1.model.contrasts(I1, I2);
+                started        = tic;
+                [recon, side]  = er1.data.recon_files(config, subject{1}, protocol);
+                [I1, I2, info] = er1.data.read_complex(recon);
+                [~, ~, ATR]    = atr.model.contrasts(I1, I2);
                 clear I1 I2
                 % eta per voxel: tissue eta weighted by the tissue probabilities (config eta outside the brain)
-                tissueProbability = arrayfun(@(n) double(er1.io.read_nifti(er1.io.tissue_file(config, subject{1}, ...
+                tissueProbability = arrayfun(@(n) double(er1.data.read(er1.data.tissue_file(config, subject{1}, ...
                     protocol, n))), 1:3, ...
                     'UniformOutput', false);
                 total = tissueProbability{1} + tissueProbability{2} + tissueProbability{3};
@@ -232,13 +256,13 @@ classdef eta_fit
                     + tissueProbability{2} * etaTissue(3)) ./ max(total, eps);
                 eta(total < 0.05) = parameters.eta;
                 % R1 in the head, bilinear in B1+ and eta between look-ups (B1+ = 1 where not valid)
-                head  = logical(niftiread(er1.io.find_derivative(config, subject{1}, protocol, 'head', 'mask')));
+                head  = er1.data.read_mask(er1.data.derivative(config, subject{1}, protocol, 'head', 'Suffix', 'mask'));
                 index = find(head);
-                B1    = double(er1.io.read_nifti(er1.io.find_derivative(config, subject{1}, protocol, 'B1inMP2RAGE', ...
-                    'B1map')));
+                B1    = double(er1.data.read(er1.data.derivative(config, subject{1}, protocol, ...
+                    'B1inMP2RAGE', 'Suffix', 'B1map')));
                 B1Voxels    = B1(index);
                 B1Voxels(B1Voxels <= 0) = 1;
-                R1            = bilinear(ATR(index), B1Voxels, eta(index), side, B1Grid, etaGrid, R1Grid);
+                R1            = bilinear(ATR(index), B1Voxels, eta(index), side, grids);
                 % write as single, no scaling
                 output              = info;
                 output.Datatype     = 'single';
@@ -258,10 +282,6 @@ end
 
 % --- local functions ---
 
-function gridValues = grid(v)
-% [first step last] -> row vector (computed as first + k step, so the end points are exact)
-gridValues = v(1) + (0:round((v(3) - v(1)) / v(2))) * v(2);
-end
 
 function textLines = scan_text(scan)
 % summary: per subject and tissue the best (k, eta), the best eta at k = 1 and the SD at k = 1, eta 0.96
@@ -383,8 +403,7 @@ fprintf('%s\n', textLines);
 end
 
 function [etaMin, R1Mean] = anchor(medianFine, etaFine)
-% eta of minimal cross-protocol variance and the mean R1 there (M: 1 x protocols x 1 x eta).
-% eta of minimal cross-protocol variance and the mean R1 there
+% eta of minimal cross-protocol variance and the mean R1 there (medianFine: 1 x protocols x 1 x eta).
 variances     = squeeze(var(medianFine, 0, 2));
 [~, iMinimum] = min(variances);
 etaMin        = etaFine(iMinimum);
@@ -395,14 +414,13 @@ function etaLine = line_struct(coefficients, anchorR1)
 etaLine = struct('intercept', coefficients(2), 'slope', coefficients(1), 'anchorEta', polyval(coefficients, anchorR1));
 end
 
-function R1 = bilinear(atrValue, B1, eta, side, B1Grid, etaGrid, R1Grid)
-% Look-up bilinear in (B1+, eta), building only the tables that are used.
+function R1 = bilinear(atrValue, B1, eta, side, grids)
+% Look-up bilinear in (B1+, eta) on grids (.B1, .eta, .R1), building only the tables that are used.
+B1Grid  = grids.B1;
+etaGrid = grids.eta;
+R1Grid  = grids.R1;
 % sequence parameters of this protocol
-TR    = side.RepetitionTimePreparation_s;
-TI    = side.InversionTime_ms(:)' / 1e3;
-FA    = side.FlipAngle_deg(:)';
-ES    = side.EchoSpacing_ms / 1e3;
-nPart = side.Matrix(3) * [side.PartialFourier.slice - 0.5, 0.5];
+sequence = er1.model.sequence(side);
 % grid cell and weights of every voxel in (B1+, eta)
 B1        = min(max(B1, B1Grid(1)), B1Grid(end));
 eta       = min(max(eta, etaGrid(1)), etaGrid(end));
@@ -422,9 +440,9 @@ for dB1 = 0:1
         for jB1 = unique(cornerB1)'
             for jEta = unique(cornerEta(cornerB1 == jB1))'
                 selected     = find(cornerB1 == jB1 & cornerEta == jEta);
-                S            = er1.model.mp2rage_signal(TR, TI, nPart, ES, B1Grid(jB1) * FA, R1Grid, etaGrid(jEta));
-                lookupTable  = er1.model.build_lookup_table(S, R1Grid);
-                R1(selected) = R1(selected) + weight(selected) .* er1.model.apply_lookup_table(atrValue(selected), ...
+                S            = atr.model.signal(sequence, R1Grid, 'B1', B1Grid(jB1), 'Eta', etaGrid(jEta));
+                lookupTable  = atr.model.lookup_table(S, R1Grid);
+                R1(selected) = R1(selected) + weight(selected) .* atr.model.apply_atr(atrValue(selected), ...
                     lookupTable);
             end
         end

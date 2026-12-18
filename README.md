@@ -16,7 +16,9 @@ from the public data set, with the R1 maps made by [atr-toolbox](https://github.
 * [atr-toolbox](https://github.com/torbenelund/atr-toolbox), the version in `requirements.json`.
 * About 55 GB of free disk space for `output/`: about 30 GB of results and resampled maps stay, and about 21 GB of
   unpacked copies of the derivatives (`output/tmp/`) are removed at the end (`'KeepTmp', true` keeps them).
-* The data set `ds-atr-mp2rage` from OpenNeuro ([ds009211](https://openneuro.org/datasets/ds009211), version 1.0.1, doi:[10.18112/openneuro.ds009211.v1.0.1](https://doi.org/10.18112/openneuro.ds009211.v1.0.1)), with its derivatives:
+* The data set `ds-atr-mp2rage` from OpenNeuro ([ds009211](https://openneuro.org/datasets/ds009211), version 1.0.1,
+  doi:[10.18112/openneuro.ds009211.v1.0.1](https://doi.org/10.18112/openneuro.ds009211.v1.0.1)), with its
+  derivatives:
   * `derivatives/atr-toolbox`: R1 maps, B1+ maps, tissue maps, NLM-filtered maps and FatNav motion estimates;
   * `derivatives/cat12`: the CAT12 results of the paper (segmentations, central surfaces, cortical samples and
     thickness), made with CAT12 version CAT26.0.rc3 (r3250).
@@ -28,12 +30,12 @@ cd eta-r1-code
 reproduce('Data', '/path/to/ds-atr-mp2rage', 'Toolbox', '/path/to/atr-toolbox', 'SPM', '/path/to/spm25');
 ```
 
-The paths are stored in `config/paths.json`, so later runs need only `reproduce()`. A full run takes about two
+The paths are stored in `config/paths.json` (not part of the repository), so later runs need only `reproduce()`. A full run takes about two
 hours on a recent laptop. Everything is written to `output/`:
 
 | Folder | Content |
 |---|---|
-| `output/tex/keys_eta.tex` | every number of the paper as a LaTeX key (`\atrset{key}{value}`) |
+| `output/tex/atr_keys.tex` | every number of the paper as a LaTeX key (`\atrset{key}{value}`), collected from the `keys_*.tex` of the steps |
 | `output/tables/` | the LaTeX bodies of the tables |
 | `output/figures/` | the figures of the main text and the supporting information (PDF and PNG) |
 | `output/results/` | intermediate results (eta scans, eta(R1) line, region tables) |
@@ -63,27 +65,26 @@ uncertainties.
 
 ## Files
 
-Each topic file is a class of static methods, one per step, called as `class.method(config, ...)`; `help class.method`
-gives the details of a step.
+Each module is a class of static methods in the package `+er1`, called as `er1.<module>.<method>(config, ...)`;
+`help er1.<module>` lists its methods and `help er1.<module>.<method>` tells what a step reads and writes.
 
-| File | Steps |
+| File | What it does |
 |---|---|
 | `reproduce.m` | runs every step in order and compares the keys with the published values |
-| `er1_setup.m` | the paths (data set, derivatives, CAT12 results, toolbox, SPM, output) |
-| `collect_keys.m` | collects the keys of all steps into one file |
-| `pipeline/inputs.m` | `series_extras` (INV2 magnitudes, earlier Sa2RAGE B1+ map of session 2), `cat12_import` (shared CAT12 results) |
-| `pipeline/eta_fit.m` | `eta_scan` (eta scan per subject and tissue), `eta_line` (pooled eta(R1) line), `eta_tissue` (R1 maps of model ME) |
-| `pipeline/eta_checks.m` | `eta_sweep` (tissue R1 against a constant eta), `eta_vs_b1` (best eta against B1+), `leave_one_out` |
-| `pipeline/eta_spatial.m` | `eta_regions` (atlas regions), `eta_map` (voxel-wise eta), `slab_profile` |
-| `pipeline/cortex_maps.m` | `cortical_surfaces` (R1 at mid-cortex), `sd_volumes` (spread across protocols in the volume), `eta_thickness` |
-| `analysis/b1_source.m` | `self_b1_fit`, `self_b1_600_maps`, `b1_source_numbers`: B1+ fitted from the MP2RAGE protocols themselves |
-| `analysis/pd_analyses.m` | `pd_models`, `pd_mtv_regions`: proton density of the models |
-| `analysis/eta_numbers.m`, `regions_analysis.m`, `tissue_r1_ranges.m` | tissue medians and SDs, regional eta, tissue R1 ranges |
-| `analysis/supporting_analyses.m` | the small analyses behind single statements of the text and the SI |
-| `analysis/literature_keys.m` | the literature values the paper quotes (`config/literature.json`) |
-| `analysis/eta_keys.m` | writes the keys (every number of the paper) and the tables |
+| `+er1/config.m` | the paths (data set, derivatives, CAT12 results, toolbox, SPM, output) and the settings in `config/` |
+| `+er1/data.m` | reads the data set, the toolbox derivatives and the maps and results of this code |
+| `+er1/inputs.m` | `series_extras` (INV2 magnitudes, earlier Sa2RAGE B1+ map of session 2), `cat12_import` (shared CAT12 results) |
+| `+er1/eta_fit.m` | `eta_scan` (eta scan per subject and tissue), `eta_line` (pooled eta(R1) line), `eta_tissue` (R1 maps of model ME) |
+| `+er1/eta_checks.m` | `eta_sweep` (tissue R1 against a constant eta), `eta_vs_b1` (best eta against B1+), `leave_one_out` |
+| `+er1/eta_spatial.m` | `eta_regions` (atlas regions), `eta_map` (voxel-wise eta), `slab_profile` |
+| `+er1/cortex_maps.m` | `cortical_surfaces` (R1 at mid-cortex), `sd_volumes` (spread across protocols in the volume), `eta_thickness` |
+| `+er1/b1_source.m` | `self_b1_fit`, `self_b1_600_maps`, `b1_source_numbers`: B1+ fitted from the MP2RAGE protocols themselves |
+| `+er1/pd_analyses.m` | `pd_models`, `pd_mtv_regions`: proton density of the models |
+| `+er1/supporting.m` | the small analyses behind single statements of the text and the SI |
+| `+er1/numbers.m` | tissue R1 ranges, tissue medians and SDs, regional eta, literature values, and `eta_keys`, which writes every number of the paper as a key and the tables |
+| `+er1/model.m` | look-up banks and B1+ look-ups on top of `atr.model` (the signal model and look-up tables are those of atr-toolbox) |
+| `+er1/tex.m`, `+er1/util.m`, `+er1/fig.m` | LaTeX keys and tables, utilities, figure style |
 | `figures/fig_curves.m`, `fig_maps.m`, `fig_tissue.m` | the figures (see below) |
-| `+er1/` | model and look-up tables, NLM, I/O, LaTeX keys, figure style, utilities |
 | `config/` | protocols, analysis settings and literature values |
 | `tests/reference_keys.tex` | the published values of the keys the paper uses |
 
@@ -110,8 +111,9 @@ gives the details of a step.
 
 ## Citing
 
-Please cite the paper and the archived version of this repository (Zenodo DOI to be added). The R1 maps are made
-with atr-toolbox, and the surfaces with CAT12; please cite them as given in their documentation.
+Please cite the paper and the archived version of this repository (the version used in the paper:
+doi:[10.5281/zenodo.25209105](https://doi.org/10.5281/zenodo.25209105)). The R1 maps are made with atr-toolbox, and
+the surfaces with CAT12; please cite them as given in their documentation.
 
 ## Acknowledgements
 

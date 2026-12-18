@@ -8,28 +8,40 @@ classdef fig_maps
     methods (Static)
 
         function cortex(config, options)
-        %CORTEX Eta paper, Figures 7 and S4: cortical R1 of the eight protocols for the five models, inflated surface.
-        %   fig_maps.cortex(config) draws, for one subject, both inflated hemispheres (FreeSurfer average, merged mesh,
-        %   seen from the left and rotated as in Ruijters et al. 2025, Figure 4) in a grid: rows A900-E900 (C900
-        %   surface, session 1), A600-C600 (C600 surface, session 2) and the vertex-wise SD over all eight; columns the
-        %   models M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+, eta 0.96), MBc (Sa2RAGE B1+, eta 0.84: the best single
-        %   constant eta for GM and WM together, Figure 4), M0E (B1+ = 1, eta(R1)) and ME (Sa2RAGE B1+, eta(R1)).
-        %   R1 at the equi-volume mid-GM depth, 6 mm on the surface, curvature trend removed
-        %   (cortex_maps.cortical_surfaces). Medial wall grey. Same window in every R1 panel and every SD panel. It also
-        %   writes the median over the cortex of each panel (caption and text numbers).
+        %CORTEX Figures 7 and S4: cortical R1 of the eight protocols for the five models, on the inflated surface.
+        %   fig_maps.cortex(config)
+        %   fig_maps.cortex(config, Name, Value)
         %
-        %   Options: Subject ('sub-02'), Window ([0.60 0.85] s^-1), SDWindow ([0 0.05] s^-1), View ([-67 16]),
-        %   Name (default eta_fig_cortex for sub-02, eta_si_cortex_<sub> otherwise).
+        %   Draws, for one subject, both inflated hemispheres (FreeSurfer average, merged mesh, seen from the left and
+        %   rotated as in Ruijters et al. 2025, Figure 4) in a grid: rows A900-E900 (C900 surface, session 1), A600-C600
+        %   (C600 surface, session 2) and the vertex-wise SD over all eight; columns the models M0 (B1+ = 1, eta 0.96),
+        %   MB (Sa2RAGE B1+, eta 0.96), MBc (Sa2RAGE B1+, eta 0.84: the best single constant eta for GM and WM together,
+        %   Figure 4), M0E (B1+ = 1, eta(R1)) and ME (Sa2RAGE B1+, eta(R1)). R1 at the equi-volume mid-GM depth, 6 mm on
+        %   the surface, curvature trend removed (er1.cortex_maps.cortical_surfaces). Medial wall grey. Same window in
+        %   every R1 panel and every SD panel. Also writes the median over the cortex of each panel (caption and text
+        %   numbers).
         %
-        %   Reads:  <work>/cat12/<sub>/[ses-2_C600/]surf/s6.mesh.curvcor.R1EqVol050_protocol_<model>.gii
-        %           (cortex_maps.cortical_surfaces); CAT12 templates_surfaces (mesh.inflated.freesurfer.gii,
-        %           lh.mask, rh.mask)
-        %   Writes: figures/<Name>.{pdf,png}; results/cortex_<sub>.json
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
         %
-        %   See also cortex_maps.cortical_surfaces.
+        %   Options
+        %     'Subject'     the subject (default 'sub-02')
+        %     'Window'      R1 window [s^-1] (default [0.60 0.85])
+        %     'SDWindow'    SD window [s^-1] (default [0 0.05])
+        %     'View'        view angles (default [-67 16])
+        %     'Name'        file name ('' (default): eta_fig_cortex for sub-02, eta_si_cortex_<sub> otherwise)
+        %
+        %   Outputs (files)
+        %     figures/<Name>.{pdf,png}, results/cortex_<sub>.json
+        %
+        %   Reads: <out>/cat12/<sub>/[ses-2_C600/]surf/s6.mesh.curvcor.R1EqVol050_<protocol>_<model>.gii
+        %   (er1.cortex_maps.cortical_surfaces); CAT12 templates_surfaces (mesh.inflated.freesurfer.gii, lh.mask,
+        %   rh.mask).
+        %
+        %   See also er1.cortex_maps.cortical_surfaces.
 
         arguments
-            config (1, 1) struct           = er1_setup()
+            config (1, 1) struct           = er1.config.setup()
             options.Subject (1, :) char    = 'sub-02'
             options.Window (1, 2) double   = [0.60 0.85]
             options.SDWindow (1, 2) double = [0 0.05]
@@ -50,10 +62,11 @@ classdef fig_maps
             {'$B^+_{1,\mathrm{corr}}$', '$\eta_{84}$'}, {'$B^+_{1,\mathrm{nom}}$', '$\eta_{R_1}$'}, ...
             {'$B^+_{1,\mathrm{corr}}$', '$\eta_{R_1}$'}};
 
-        % series: {kind, surface set (cortex_maps.cortical_surfaces Tag), protocol, label, key}; the SD series is the
+        % series: {kind, surface set (er1.cortex_maps.cortical_surfaces Tag), protocol, label, key}; the SD series is
+        % the
         % vertex-wise SD over the R1 series listed in its third entry
-        R1Cols = @(tag, names) cellfun(@(n) {'R1', tag, n, er1.fig.protocol_label(n), n}, names, 'UniformOutput', ...
-            false);
+        R1Cols = @(tag, names) cellfun(@(n) {'R1', tag, n, er1.fig.protocol_label(n), n}, names, ...
+            'UniformOutput', false);
         columns   = [R1Cols('', {'A900', 'B900', 'C900', 'D900', 'E900'}), ...
             R1Cols('ses-2_C600', {'A600', 'B600', 'C600'}), {{'SD', '', 1:8, 'SD, all', 'SDall'}}];
 
@@ -99,9 +112,8 @@ classdef fig_maps
             clf(renderFigure);
             axPanel = axes(renderFigure, 'Position', [0 0 1 1]);
             patch(axPanel, 'Vertices', vertices, 'Faces', faces, 'FaceVertexCData', colour, 'FaceColor', 'interp', ...
-                'EdgeColor', ...
-                'none', ...
-                'FaceLighting', 'gouraud', 'AmbientStrength', 0.45, 'DiffuseStrength', 0.6, 'SpecularStrength', 0.05);
+                'EdgeColor', 'none', 'FaceLighting', 'gouraud', 'AmbientStrength', 0.45, 'DiffuseStrength', 0.6, ...
+                'SpecularStrength', 0.05);
             axis(axPanel, 'equal', 'off');
             view(axPanel, options.View);
             camlight(axPanel, 'headlight');
@@ -126,30 +138,44 @@ classdef fig_maps
         end
 
         function volume(config, options)
-        %VOLUME Eta paper, Figures 8 and S5-S9: R1 of the protocols for the models in one sagittal slice, and their SD.
-        %   fig_maps.volume(config) is the volume counterpart of fig_maps.cortex: rows the protocols of a set and, last,
-        %   their voxel-wise SD; columns the models M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+, eta 0.96), MBc (Sa2RAGE
-        %   B1+, eta 0.84), M0E (B1+ = 1, eta(R1)) and ME (Sa2RAGE B1+, eta(R1)). Set '900': A-E900 in the C900 grid
-        %   of session 1; Set '600': A-C600 in the C600 grid of session 2. One sagittal slice, within GM + WM + CSF of
-        %   the CAT12 segmentation of the reference ME map, covered by every protocol. R1 panels unsmoothed; the SD row
-        %   as cortex_maps.sd_volumes wrote it (each map smoothed 6 mm within the brain first, as the 6 mm on the
+        %VOLUME Figures 8 and S5-S9: R1 of the protocols for the models in one sagittal slice, and their SD.
+        %   fig_maps.volume(config)
+        %   fig_maps.volume(config, Name, Value)
+        %
+        %   The volume counterpart of fig_maps.cortex: rows the protocols of a set and, last, their voxel-wise SD;
+        %   columns the models M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+, eta 0.96), MBc (Sa2RAGE B1+, eta 0.84), M0E
+        %   (B1+ = 1, eta(R1)) and ME (Sa2RAGE B1+, eta(R1)). One sagittal slice, within GM + WM + CSF of the CAT12
+        %   segmentation of the reference ME map, covered by every protocol. R1 panels unsmoothed; the SD row as
+        %   er1.cortex_maps.sd_volumes wrote it (each map smoothed 6 mm within the brain first, as the 6 mm on the
         %   surface).
         %
-        %   Options: Set ('900'), Subject ('sub-02'), X (-5 mm: world x of the slice; the same X lies at different
-        %   distances from the midline in different subjects), MidlineDist (NaN; if given, the sagittal slice whose
-        %   brain voxels lie at this median signed distance [mm, negative = left] from the midsagittal plane fitted to
-        %   the left/right cortical labels; overrides X; -9 matches sub-02 at X = -5 in the 600 grid), Window
-        %   ([0.7 1.6] s^-1; WM and deep structures, GM is shown on the surface), SDWindow ([0 0.05] s^-1), Name
-        %   (default eta_fig_volume900 for Figure 8, eta_si_volume<Set>[_<sub>] otherwise).
+        %   Inputs
+        %     config           struct of paths (default: er1.config.setup())
         %
-        %   Reads:  <work>/cat12/<sub>/[ses-2_C600/]vol/R1_protocol_<model>.nii (cortex_maps.cortical_surfaces) and
-        %           s6SD<Set>CSF_<model>.nii (cortex_maps.sd_volumes)
-        %   Writes: figures/<Name>.{pdf,png}; results/volume<Set>_<sub>.json (median SD in the brain per model)
+        %   Options
+        %     'Set'            '900' (default: A-E900 in the C900 grid of session 1) or '600' (A-C600 in the C600 grid
+        %                      of session 2)
+        %     'Subject'        the subject (default 'sub-02')
+        %     'X'              world x of the slice [mm] (default -5; the same X lies at different distances from the
+        %                      midline in different subjects)
+        %     'MidlineDist'    if given, the sagittal slice whose brain voxels lie at this median signed distance [mm,
+        %                      negative = left] from the midsagittal plane fitted to the left/right cortical labels;
+        %                      overrides X; -9 matches sub-02 at X = -5 in the 600 grid (default NaN)
+        %     'Window'         R1 window [s^-1] (default [0.7 1.6]: WM and deep structures; GM is shown on the surface)
+        %     'SDWindow'       SD window [s^-1] (default [0 0.05])
+        %     'Name'           file name ('' (default): eta_fig_volume900 for Figure 8, eta_si_volume<Set>[_<sub>]
+        %                      otherwise)
         %
-        %   See also cortex_maps.sd_volumes, fig_maps.cortex.
+        %   Outputs (files)
+        %     figures/<Name>.{pdf,png}, results/volume<Set>_<sub>.json (median SD in the brain per model)
+        %
+        %   Reads: <out>/cat12/<sub>/[ses-2_C600/]vol/R1_<protocol>_<model>.nii (er1.cortex_maps.cortical_surfaces) and
+        %   s6SD<Set>CSF_<model>.nii (er1.cortex_maps.sd_volumes).
+        %
+        %   See also er1.cortex_maps.sd_volumes, fig_maps.cortex.
 
         arguments
-            config (1, 1) struct                                             = er1_setup()
+            config (1, 1) struct                                             = er1.config.setup()
             options.Set (1, :) char {mustBeMember(options.Set, {'900', '600'})} = '900'
             options.Subject (1, :) char       = 'sub-02'
             options.X (1, 1) double           = -5
@@ -192,7 +218,8 @@ classdef fig_maps
         worldCoordinates = R1Volume.mat * [(1:R1Volume.dim(1)); ones(3, R1Volume.dim(1))];
         iSlice           = round(interp1(worldCoordinates(1, :), 1:R1Volume.dim(1), options.X));
         if isfinite(options.MidlineDist)
-            labels = er1.io.series_file(config, options.Subject, session, acquisition, 'neuromorphometrics_dseg');
+            labels = er1.data.series_file(config, options.Subject, ...
+                [session '/' acquisition], 'neuromorphometrics_dseg');
             iSlice = midline_index(R1Volume, labels, options.MidlineDist);
         end
 
@@ -249,8 +276,8 @@ classdef fig_maps
         cellCm      = (figWidth - leftCm - 0.05) / nColumns;
         imageHeight = cellCm * aspect;
         figHeight   = headCm + imageHeight * nRows + gapCm + barCm;
-        fig         = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', ...
-            [2 2 figWidth figHeight]);
+        fig         = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
+            'Position', [2 2 figWidth figHeight]);
         rowLabels = [cellfun(@er1.fig.protocol_label, protocolNames, 'UniformOutput', false), {'SD'}];
         for i = 1:nColumns
             for j = 1:nRows
@@ -261,13 +288,13 @@ classdef fig_maps
                 axis(axPanel, 'image', 'off');
                 if j == 1
                     text(axPanel, 0.5, 1.0, modelLabels{i}, 'Units', 'normalized', 'HorizontalAlignment', 'center', ...
-                        'VerticalAlignment', 'bottom', 'Interpreter', style.interpreter, 'FontSize', ...
-                        style.fontSize.base);
+                        'VerticalAlignment', 'bottom', 'Interpreter', style.interpreter, ...
+                        'FontSize', style.fontSize.base);
                 end
                 if i == 1
                     text(axPanel, -0.02, 0.5, rowLabels{j}, 'Units', 'normalized', 'HorizontalAlignment', 'right', ...
-                        'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, 'FontSize', ...
-                        style.fontSize.title);
+                        'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, ...
+                        'FontSize', style.fontSize.title);
                 end
             end
         end
@@ -280,30 +307,37 @@ classdef fig_maps
             sdMap, options.SDWindow, ...
             'SD [s$^{-1}$]', style);                                 % smoothing FWHM goes in the caption
         fprintf('%s: %.1f x %.1f cm\n', options.Name, figWidth, figHeight);
-        er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name), 300);
+        er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
         close(fig);
         jsonFile = fullfile(config.work, 'results', sprintf('volume%s_%s.json', options.Set, options.Subject));
         writelines(jsonencode(result, 'PrettyPrint', true), jsonFile);
         end
 
         function eta_map(config)
-        %ETA_MAP Eta paper, Figure S2: voxel-wise effective inversion efficiency from the five 0.9 mm protocols.
-        %   fig_maps.eta_map(config) draws, for each subject, a sagittal and an axial slice of the reference series
-        %   (C900): the B1+-corrected ATR R1 and the raw and the smoothed (5 mm) eta map of eta_spatial.eta_map. No
-        %   figure title. It also writes the median [IQR] of the smoothed map in CSF (c3 > 0.95), GM (c1 > 0.9) and WM
-        %   (c2 > 0.9) of the reference series (caption numbers).
+        %ETA_MAP Figure S2: voxel-wise effective inversion efficiency from the five 0.9 mm protocols.
+        %   fig_maps.eta_map(config)
         %
-        %   Reads:  derivatives desc-etamap{Raw,Smooth5mm} (eta_spatial.eta_map), ATR1DB1c, R1seg c1-c3 of C900
-        %   Writes: figures/eta_si_eta_map.{pdf,png}; results/eta_map_ses-1.txt
+        %   Draws, for each subject, a sagittal and an axial slice of the reference series (C900): the B1+-corrected ATR
+        %   R1 and the raw and the smoothed (5 mm) eta map of er1.eta_spatial.eta_map. No figure title. Also writes the
+        %   median [IQR] of the smoothed map in CSF (c3 > 0.95), GM (c1 > 0.9) and WM (c2 > 0.9) of the reference series
+        %   (caption numbers).
         %
-        %   See also eta_spatial.eta_map.
+        %   Inputs
+        %     config    struct of paths (default: er1.config.setup())
+        %
+        %   Outputs (files)
+        %     figures/eta_si_eta_map.{pdf,png}, results/eta_map_ses-1.txt
+        %
+        %   Reads: derivatives desc-etamap{Raw,Smooth5mm} (er1.eta_spatial.eta_map), ATR1DB1c, R1seg c1-c3 of C900.
+        %
+        %   See also er1.eta_spatial.eta_map.
 
         arguments
-            config (1, 1) struct = er1_setup()
+            config (1, 1) struct = er1.config.setup()
         end
         style     = er1.fig.style();
         subjects  = {'sub-01', 'sub-02', 'sub-03'};
-        protocols = er1.io.protocols(config, 'ses-1');
+        protocols = er1.config.protocols(config, 'Session', 'ses-1');
         protocol  = protocols(strcmp({protocols.name}, 'C900'));
         % C900 of session 1 in every subject; viridis for the eta maps
         viridis  = colour_map([68 1 84; 72 40 120; 62 74 137; 49 104 142; 38 130 142; 31 158 137; 53 183 121; ...
@@ -323,11 +357,11 @@ classdef fig_maps
             "per tissue (R1 segmentation of C900)";
         for i = 1:3
             subject = subjects{i};
-            % reference R1 (model MB) and the raw and smoothed eta maps (eta_spatial.eta_map)
-            maps   = struct('R1', er1.io.read_nifti(er1.io.find_derivative(config, subject, protocol, 'ATR1DB1c')), ...
-                'raw', er1.io.read_nifti(er1.io.derivative_file(config, subject, protocol, 'etamapRaw', 'etamap')), ...
-                'sm', er1.io.read_nifti(er1.io.derivative_file(config, subject, protocol, 'etamapSmooth5mm', ...
-                'etamap')));
+            % reference R1 (model MB) and the raw and smoothed eta maps (er1.eta_spatial.eta_map)
+            maps   = struct('R1', er1.data.read(er1.data.derivative(config, subject, protocol, 'ATR1DB1c')), 'raw', ...
+                er1.data.read(er1.data.output_file(config, subject, protocol, 'etamapRaw', 'Suffix', 'etamap')), ...
+                'sm', er1.data.read(er1.data.output_file(config, subject, protocol, 'etamapSmooth5mm', ...
+                'Suffix', 'etamap')));
             % mid-sagittal slice and an axial slice 20 voxels above the centre
             x0     = floor(size(maps.R1, 1) / 2) + 1;
             z0     = floor(size(maps.R1, 3) / 2) + 21;
@@ -361,9 +395,8 @@ classdef fig_maps
                     image(axPanel, rgb);
                     axis(axPanel, 'image', 'off');
                     if i == 1 && iRow == 1
-                        title(axPanel, labels{j}, 'Interpreter', style.interpreter, 'FontSize', ...
-                            style.fontSize.title, ...
-                            'FontWeight', 'normal');
+                        title(axPanel, labels{j}, 'Interpreter', style.interpreter, ...
+                            'FontSize', style.fontSize.title, 'FontWeight', 'normal');
                     end
                     if j == 1 && iRow == 1
                         text(axPanel, -0.06, 0, sprintf('subject %d', i), 'Units', 'normalized', 'Rotation', 90, ...
@@ -373,7 +406,7 @@ classdef fig_maps
                 end
             end
             % median [IQR] of the smoothed eta per tissue, for the text
-            tissueProbability     = arrayfun(@(n) er1.io.read_nifti(er1.io.tissue_file(config, subject, protocol, ...
+            tissueProbability     = arrayfun(@(n) er1.data.read(er1.data.tissue_file(config, subject, protocol, ...
                 n)), 1:3, 'UniformOutput', false);
             masks = {tissueProbability{3} > 0.95, tissueProbability{1} > 0.9, tissueProbability{2} > 0.9};
             names = {'CSF', 'GM', 'WM'};
@@ -395,23 +428,45 @@ classdef fig_maps
                 'Ticks', ticks{k, 1}, 'Labels', ticks{k, 2});
         end
         writelines(summaryText, fullfile(config.work, 'results', 'eta_map_ses-1.txt'));
-        er1.fig.save_figure(fig, fullfile(config.work, 'figures', 'eta_si_eta_map'), 200);
+        er1.fig.save_figure(fig, fullfile(config.work, 'figures', 'eta_si_eta_map'), 'Resolution', 200);
         close(fig);
         fprintf('%s\n', summaryText);
         end
 
         function b1_source_maps(config, options)
-        %B1_SOURCE_MAPS Eta paper, Figure S10: model ME of A-C600 and their SD with the Sa2RAGE and the MP2RAGE B1+.
-        %   B1+ from the Sa2RAGE of session 2 (as the last column of Figs. S7-S9; cat12/<sub>/ses-2_C600/vol) and with
-        %   B1+ fitted from the five 0.9 mm MP2RAGE protocols of session 1 and coregistered to C600 (b1pre_600maps
-        %   Source 'self5'; cat12/<sub>/ses-2_C600self5/vol). Columns: sub-01 Sa2RAGE, sub-01 MP2RAGE, sub-02 ...,
-        %   sub-03 ...; rows A600, B600, C600 (unsmoothed), preceded by the B1+ map used (B1_{main,self5}_inC600 of
-        %   b1_source.self_b1_600_maps), and the SD over the three (each map smoothed FWHM mm within GM + WM + CSF, as
-        %   cortex_maps.sd_volumes). Slices as Figs. S7-S9: sub-02 world x = -5 mm, sub-01 and sub-03 at median distance
-        %   -9 mm from the midline. Writes figures/<Name>.{pdf,png}.
+        %B1_SOURCE_MAPS Figure S10: model ME of A-C600 and their SD with the Sa2RAGE and the MP2RAGE-derived B1+.
+        %   fig_maps.b1_source_maps(config)
+        %   fig_maps.b1_source_maps(config, Name, Value)
+        %
+        %   Draws the R1 maps of model ME with the B1+ from the Sa2RAGE of session 2 (as the last column of Figures
+        %   S7-S9) and with the B1+ fitted from the five 0.9 mm MP2RAGE protocols of session 1 and coregistered to C600
+        %   (er1.b1_source.self_b1_600_maps). Columns: sub-01 Sa2RAGE, sub-01 MP2RAGE, sub-02 ..., sub-03 ...; rows
+        %   A600, B600, C600 (unsmoothed), preceded by the B1+ map used, and the SD over the three (each map smoothed
+        %   within GM + WM + CSF, as er1.cortex_maps.sd_volumes). Slices as Figures S7-S9: sub-02 world x = -5 mm,
+        %   sub-01 and sub-03 at median distance -9 mm from the midline.
+        %
+        %   Inputs
+        %     config            struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Subjects'        subjects (default all three)
+        %     'FWHM'            smoothing of the SD maps [mm] (default 6)
+        %     'Window'          R1 window [s^-1] (default [0.7 1.6])
+        %     'SDWindow'        SD window [s^-1] (default [0 0.05])
+        %     'B1Window'        B1+ window (default [0.6 1.4])
+        %     'Name'            file name (default 'eta_si_b1source')
+        %     'Sources'         folders under <out>/cat12/<sub>/ of the two sets of maps
+        %                       (default {'ses-2_C600', 'ses-2_C600self5'})
+        %     'B1Files'         the two B1+ maps, relative to <out>/cat12/<sub>/
+        %     'SourceLabels'    column labels (default {'Sa2RAGE', 'MP2RAGE'})
+        %
+        %   Outputs (files)
+        %     figures/<Name>.{pdf,png}
+        %
+        %   See also er1.b1_source.self_b1_600_maps, fig_maps.volume.
 
         arguments
-            config (1, 1) struct           = er1_setup()
+            config (1, 1) struct           = er1.config.setup()
             options.Subjects cell          = {'sub-01', 'sub-02', 'sub-03'}
             options.FWHM (1, 1) double     = 6
             options.Window (1, 2) double   = [0.7 1.6]
@@ -446,7 +501,7 @@ classdef fig_maps
                 worldCoordinates = R1Volume.mat * [(1:R1Volume.dim(1)); ones(3, R1Volume.dim(1))];
                 iSlice           = round(interp1(worldCoordinates(1, :), 1:R1Volume.dim(1), -5));
             else
-                iSlice = midline_index(R1Volume, er1.io.series_file(config, subject, 'ses-2', 'C600', ...
+                iSlice = midline_index(R1Volume, er1.data.series_file(config, subject, 'ses-2/C600', ...
                     'neuromorphometrics_dseg'), -9);
             end
             % brain mask of the slice from the SD map, cropped with a margin of 3 voxels
@@ -512,8 +567,8 @@ classdef fig_maps
         cellWidth   = (figWidth - leftCm - 0.05 - (nSubjects - 1) * pairGap) / nColumns;
         imageHeight = cellWidth * maxHeight / maxWidth;
         figHeight   = headCm + imageHeight * nRows + 2 * gapCm + barCm;
-        fig         = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', 'Position', ...
-            [2 2 figWidth figHeight]);
+        fig         = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
+            'Position', [2 2 figWidth figHeight]);
         rowLabels  = [{'$B_1^+$'}, cellfun(@er1.fig.protocol_label, protocolNames, 'UniformOutput', false), {'SD'}];
         xPositions = @(iColumn) leftCm + (iColumn - 1) * cellWidth + floor((iColumn - 1) / 2) * pairGap;
         for iColumn = 1:nColumns
@@ -530,14 +585,13 @@ classdef fig_maps
                 end
                 if j == nRows
                     text(axPanel, 0.5, 0.0, sprintf('median %.4f', medians(iColumn)), 'Units', 'normalized', ...
-                        'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', 'Interpreter', ...
-                        style.interpreter, ...
-                        'FontSize', style.fontSize.tick);
+                        'HorizontalAlignment', 'center', 'VerticalAlignment', 'top', ...
+                        'Interpreter', style.interpreter, 'FontSize', style.fontSize.tick);
                 end
                 if iColumn == 1
                     text(axPanel, -0.03, 0.5, rowLabels{j}, 'Units', 'normalized', 'HorizontalAlignment', 'right', ...
-                        'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, 'FontSize', ...
-                        style.fontSize.title);
+                        'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, ...
+                        'FontSize', style.fontSize.title);
                 end
             end
         end
@@ -546,9 +600,9 @@ classdef fig_maps
             axPanel = axes(fig, 'Units', 'centimeters', 'Position', [xPositions(2 * iSubject - 1), ...
                 figHeight - 0.45, 2 * cellWidth, 0.4], ...
                 'Visible', 'off');
-            text(axPanel, 0.5, 0.5, options.Subjects{iSubject}, 'Units', 'normalized', 'HorizontalAlignment', ...
-                'center', ...
-                'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, 'FontSize', style.fontSize.title);
+            text(axPanel, 0.5, 0.5, options.Subjects{iSubject}, 'Units', 'normalized', ...
+                'HorizontalAlignment', 'center', 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, ...
+                'FontSize', style.fontSize.title);
             line(axPanel, [0.03 0.97], [0.05 0.05], 'Color', 'k', 'LineWidth', 0.5);
             set(axPanel, 'XLim', [0 1], 'YLim', [0 1]);
         end
@@ -566,32 +620,39 @@ classdef fig_maps
             1.8 * cellWidthNormalised, 0.2 / figHeight], sdMap, ...
             options.SDWindow, 'SD [s$^{-1}$]', style);
         fprintf('%s: %.1f x %.1f cm; median SD %s\n', options.Name, figWidth, figHeight, sprintf('%.4f ', medians));
-        er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name), 300);
+        er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
         close(fig);
         end
 
         function slab_profile(config)
-        %SLAB_PROFILE Eta paper, Figure S1: flip-angle scale k along the slab, slab-selective vs non-selective.
-        %   fig_maps.slab_profile(config) draws k(u) of eta_spatial.slab_profile for the three subjects: (a) along the
-        %   slab (partition, left-right) axis, (b) along the anterior-posterior axis in the central 40 % of the slab.
-        %   The excitation is the colour (slab-selective, ses-0: orange; non-selective, ses-1: black); the subjects are
-        %   the open symbols used in all figures; one key in (b). Positions in mm from the FOV centre (slab 172.8 mm,
-        %   A-P field of view 215.6 mm). Bins where k hits the end of the k grid are not drawn.
+        %SLAB_PROFILE Figure S1: flip-angle scale k along the slab, slab-selective against non-selective excitation.
+        %   fig_maps.slab_profile(config)
         %
-        %   Reads:  results/eta_slab_profile_<ses>_<sub>[_AP].json
-        %   Writes: figures/eta_si_slab_profile.{pdf,png}; results/eta_si_slab_profile.txt
+        %   Draws k(u) of er1.eta_spatial.slab_profile for the three subjects: (a) along the slab (partition,
+        %   left-right) axis, (b) along the anterior-posterior axis in the central 40 % of the slab. The excitation is
+        %   the colour (slab-selective, ses-0: orange; non-selective, ses-1: black); the subjects are the open symbols
+        %   used in all figures; one key in (b). Positions in mm from the FOV centre (slab 172.8 mm, A-P field of view
+        %   215.6 mm). Bins where k hits the end of the k grid are not drawn.
         %
-        %   See also eta_spatial.slab_profile.
+        %   Inputs
+        %     config    struct of paths (default: er1.config.setup())
+        %
+        %   Outputs (files)
+        %     figures/eta_si_slab_profile.{pdf,png}, results/eta_si_slab_profile.txt
+        %
+        %   Reads: results/eta_slab_profile_<ses>_<sub>[_AP].json (er1.eta_spatial.slab_profile).
+        %
+        %   See also er1.eta_spatial.slab_profile.
 
         arguments
-            config (1, 1) struct = er1_setup()
+            config (1, 1) struct = er1.config.setup()
         end
         style       = er1.fig.style();
         commonStyle = er1.fig.common(style);
         fontSize    = style.fontSize.base;
         hex         = @er1.fig.hex_to_rgb;
         subjects    = {'sub-01', 'sub-02', 'sub-03'};
-        % slab-selective pilot (ses-0) and the non-selective session; two axes (results of eta_spatial.slab_profile)
+        % slab-selective pilot (ses-0) and the non-selective session; two axes (results of er1.eta_spatial.slab_profile)
         sessions = struct('ses', {'ses-0', 'ses-1'}, 'label', {'slab-selective', 'non-selective'}, ...
             'col', {hex('#e07b39'), style.ink});
         axesDef = struct('suffix', {'', '_AP'}, 'scale', {172.8, 215.625}, ...
@@ -599,8 +660,8 @@ classdef fig_maps
                 '(b) anterior--posterior (central 40\,\% of the slab)'});
         fig = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
             'Position', [2 2 style.width.double 2.5 * 2.54]);
-        ax  = commonStyle.row_axes(fig, [1 1], 0.08, 0.99, 0.17, 0.86, 0.06);
-        log = strings(0, 1);
+        ax  = commonStyle.row_axes(fig, [1 1], [0.08 0.99 0.17 0.86], 0.06);
+        summaryLines = strings(0, 1);
         % per axis: flip-angle scale k against position, per excitation and subject (k at the grid edge left out)
         for k = 1:2
             axPanel = ax(k);
@@ -617,12 +678,12 @@ classdef fig_maps
                     uCentres = uCentres(:)';
                     kBest    = profile.kbest(:)';
                     isValid  = isfinite(kBest) & kBest > min(profile.K) + 1e-6 & kBest < max(profile.K) - 1e-6;
-                    plot(axPanel, uCentres(isValid) * axesDef(k).scale, kBest(isValid), '-', 'Color', ...
-                        [session.col 0.45], 'LineWidth', 0.7);
+                    plot(axPanel, uCentres(isValid) * axesDef(k).scale, kBest(isValid), '-', ...
+                        'Color', [session.col 0.45], 'LineWidth', 0.7);
                     plot(axPanel, uCentres(isValid) * axesDef(k).scale, kBest(isValid), ...
                         commonStyle.subMarker{iSubject}, 'Color', session.col, ...
                         'MarkerFaceColor', 'w', 'MarkerSize', 3, 'LineWidth', 0.6);
-                    log(end + 1) = string(sprintf('%s%s %s: ', session.label, axesDef(k).suffix, ...
+                    summaryLines(end + 1) = string(sprintf('%s%s %s: ', session.label, axesDef(k).suffix, ...
                         subjects{iSubject})) + ...
                         sprintf('%+.0fmm:%.2f ', [uCentres(isValid) * axesDef(k).scale; kBest(isValid)]); %#ok<AGROW>
                 end
@@ -650,14 +711,12 @@ classdef fig_maps
                 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter);
         end
         for iSubject = 1:3
-            plot(ax(2), -102 + (iSubject - 1) * 6, yKey(3), commonStyle.subMarker{iSubject}, 'Color', ...
-                commonStyle.muted, 'MarkerFaceColor', 'w', ...
-                'MarkerSize', 3.5, 'LineWidth', 0.6);
+            plot(ax(2), -102 + (iSubject - 1) * 6, yKey(3), commonStyle.subMarker{iSubject}, ...
+                'Color', commonStyle.muted, 'MarkerFaceColor', 'w', 'MarkerSize', 3.5, 'LineWidth', 0.6);
         end
-        text(ax(2), -86, yKey(3), 'subject 1--3', 'FontSize', fontSize, 'Color', style.ink, 'VerticalAlignment', ...
-            'middle', ...
-            'Interpreter', style.interpreter);
-        writelines(log, fullfile(config.work, 'results', 'eta_si_slab_profile.txt'));
+        text(ax(2), -86, yKey(3), 'subject 1--3', 'FontSize', fontSize, 'Color', style.ink, ...
+            'VerticalAlignment', 'middle', 'Interpreter', style.interpreter);
+        writelines(summaryLines, fullfile(config.work, 'results', 'eta_si_slab_profile.txt'));
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', 'eta_si_slab_profile'));
         close(fig);
         end
@@ -712,7 +771,7 @@ er1.fig.colour_bar(fig, [left + 3.25 * cellWidth, 0.55 / figHeight, 1.5 * cellWi
     options.SDWindow, ...
     'SD [s$^{-1}$]', style);
 fprintf('%s: %.1f x %.1f cm\n', options.Name, figWidth, figHeight);
-er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name), 300);
+er1.fig.save_figure(fig, fullfile(config.work, 'figures', options.Name));
 close(fig);
 end
 

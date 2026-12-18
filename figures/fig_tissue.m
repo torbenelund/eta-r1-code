@@ -8,22 +8,29 @@ classdef fig_tissue
     methods (Static)
 
         function regions(config)
-        %REGIONS Eta paper, Figure 9: regional effective inversion efficiency on atlas regions.
-        %   fig_tissue.regions(config) draws (a) the regional eta of every Neuromorphometrics region (0.9 mm, three
-        %   subjects) against its R1 with eta(R1), coloured by category, with the pooled eta(R1) line; (b) the deviation
-        %   from the line per category for both sessions and (c) the median cross-protocol SD per category for M0, MB
-        %   and ME (0.9 mm), as rotated dot charts sharing one row per category. The category names, horizontal and in
-        %   their colours, are the colour key of (a).
+        %REGIONS Figure 9: regional effective inversion efficiency on atlas regions.
+        %   fig_tissue.regions(config)
         %
-        %   Reads:  results/eta_regions_summary.csv (regions_analysis); results/eta_line.json
-        %   Writes: figures/eta_fig_regions.{pdf,png}
+        %   Draws (a) the regional eta of every Neuromorphometrics region (0.9 mm, three subjects) against its R1 with
+        %   eta(R1), coloured by category, with the pooled eta(R1) line; (b) the deviation from the line per category
+        %   for both sessions and (c) the median cross-protocol SD per category for M0, MB and ME (0.9 mm), as rotated
+        %   dot charts sharing one row per category. The category names, horizontal and in their colours, are the colour
+        %   key of (a).
         %
-        %   See also regions_analysis.
+        %   Inputs
+        %     config    struct of paths (default: er1.config.setup())
+        %
+        %   Outputs (files)
+        %     figures/eta_fig_regions.{pdf,png}
+        %
+        %   Reads: results/eta_regions_summary.csv (er1.numbers.regions_analysis), results/eta_line.json.
+        %
+        %   See also er1.numbers.regions_analysis.
 
         arguments
-            config (1, 1) struct = er1_setup()
+            config (1, 1) struct = er1.config.setup()
         end
-        % style, region summary of regions_analysis and the pooled eta(R1) line
+        % style, region summary of er1.numbers.regions_analysis and the pooled eta(R1) line
         style       = er1.fig.style();
         commonStyle = er1.fig.common(style);
         ink         = style.ink;
@@ -107,9 +114,8 @@ classdef fig_tissue
                 'HorizontalAlignment', 'right', 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter, ...
                 'Clipping', 'off');
         end
-        set(axMiddle, 'XLim', [-0.105 0.09], 'XTick', -0.1:0.05:0.05, 'YLim', [-nCategories + 0.4 0.6], 'YTick', ...
-            [], 'YColor', ...
-            'none');
+        set(axMiddle, 'XLim', [-0.105 0.09], 'XTick', -0.1:0.05:0.05, 'YLim', [-nCategories + 0.4 0.6], 'YTick', [], ...
+            'YColor', 'none');
         axMiddle.XTickLabel = compose('$%.2f$', axMiddle.XTick);
         commonStyle.labels(axMiddle, '$\eta_\mathrm{region} - \eta(R_1)$', '', 'deviation from the line');
         set(axMiddle, 'YTick', [], 'YColor', 'none', 'YGrid', 'off');
@@ -134,9 +140,7 @@ classdef fig_tissue
         hold(axOverlay, 'on');
         y       = [0.955 0.905 0.855];
         keyText = @(x, yPosition, labelText) text(axOverlay, x + 0.028, yPosition, labelText, 'FontSize', fontSize, ...
-            'Color', ink, 'VerticalAlignment', ...
-            'middle', ...
-            'Interpreter', style.interpreter);
+            'Color', ink, 'VerticalAlignment', 'middle', 'Interpreter', style.interpreter);
         x = axLeft.Position(1);
         plot(axOverlay, x + [0 0.02], y(1) * [1 1], '-', 'Color', ink, 'LineWidth', 0.9);
         keyText(x, y(1), sprintf('$\\eta = %.3f - %.3f\\,\\mathrm{s}\\cdot R_1$', pooledLine.intercept, ...
@@ -178,39 +182,46 @@ classdef fig_tissue
         end
 
         function pd_models(config)
-        %PD_MODELS Eta paper, Figure S12: tissue PD fitted per protocol under the three models.
-        %   fig_tissue.pd_models(config) draws, rotated (PD along x, one row per model with horizontal labels), WM/GM
-        %   (left) and CSF/GM (right) of pd_analyses.pd_models (ses-1) for the models M0, MB and ME; within each row the
-        %   three subjects one under the other with their open symbols (o, s, d, as in all figures), one symbol per
-        %   protocol in the protocol colour, the range over protocols as a bar, and the SD across protocols (mean of
-        %   subjects) above. Dashed: literature values (config/literature.json, Sabati and Maudsley 2013).
+        %PD_MODELS Figure S12: tissue PD fitted per protocol under the three models.
+        %   fig_tissue.pd_models(config)
         %
-        %   Reads:  results/pd_models_ses-1.json; config/literature.json
-        %   Writes: figures/eta_si_pd_models.{pdf,png}
+        %   Draws, rotated (PD along x, one row per model with horizontal labels), WM/GM (left) and CSF/GM (right) of
+        %   er1.pd_analyses.pd_models (ses-1) for the models M0, MB and ME; within each row the three subjects one under
+        %   the other with their open symbols (o, s, d, as in all figures), one symbol per protocol in the protocol
+        %   colour, the range over protocols as a bar, and the SD across protocols (mean of subjects) above. Dashed:
+        %   literature values (config/literature.json, Sabati and Maudsley 2013).
         %
-        %   See also pd_analyses.pd_models.
+        %   Inputs
+        %     config    struct of paths (default: er1.config.setup())
+        %
+        %   Outputs (files)
+        %     figures/eta_si_pd_models.{pdf,png}
+        %
+        %   Reads: results/pd_models_ses-1.json, config/literature.json.
+        %
+        %   See also er1.pd_analyses.pd_models.
 
         arguments
-            config (1, 1) struct = er1_setup()
+            config (1, 1) struct = er1.config.setup()
         end
-        % style, PD fits of pd_analyses.pd_models (ses-1), protocols and the three models
+        % style, PD fits of er1.pd_analyses.pd_models (ses-1), protocols and the three models
         style       = er1.fig.style();
         commonStyle = er1.fig.common(style);
         fontSize    = style.fontSize.base;
         pdResults   = jsondecode(fileread(fullfile(config.work, 'results', 'pd_models_ses-1.json')));
         subjects    = {'sub_01', 'sub_02', 'sub_03'};
         names       = {'A900', 'B900', 'C900', 'D900', 'E900'};
-        protocols   = er1.io.protocols(config, 'ses-1');
+        protocols   = er1.config.protocols(config, 'Session', 'ses-1');
         colour      = @(n) er1.fig.hex_to_rgb(protocols(strcmp({protocols.name}, n)).colour);
         models      = {'M0', {'$B^+_{1,\mathrm{nom}}$', '$\eta_{96}$'}
             'MB', {'$B^+_{1,\mathrm{corr}}$', '$\eta_{96}$'}
             'ME', {'$B^+_{1,\mathrm{corr}}$', '$\eta_{R_1}$'}};
         fig    = figure('Visible', 'off', 'Color', 'w', 'Units', 'centimeters', ...
             'Position', [2 2 style.width.double 2.4 * 2.54]);
-        ax     = commonStyle.row_axes(fig, [1 1], 0.105, 0.985, 0.17, 0.74, 0.08);
+        ax     = commonStyle.row_axes(fig, [1 1], [0.105 0.985 0.17 0.74], 0.08);
         % literature water content: WM/GM and CSF/GM as dashed reference lines
         % water content relative to CSF (Sabati and Maudsley 2013)
-        waterContent = er1.io.literature(config).sabati2013.water;
+        waterContent = er1.config.literature(config).sabati2013.water;
         panels       = {2, 'WM / GM', waterContent.WM / waterContent.GM, 'left'; 3, 'CSF / GM', ...
             waterContent.CSF / waterContent.GM, 'left'};
         for k = 1:2
@@ -258,9 +269,9 @@ classdef fig_tissue
             axPanel.YGrid      = 'off';
             axPanel.YColor     = 'none';
             axPanel.XTickLabel = compose('$%.2f$', axPanel.XTick);
-            title(axPanel, sprintf('(%s) fitted PD, %s', 'a' + k - 1, panels{k, 2}), 'Interpreter', ...
-                style.interpreter, ...
-                'FontSize', style.fontSize.title, 'FontWeight', 'normal', 'Color', style.ink);
+            title(axPanel, sprintf('(%s) fitted PD, %s', 'a' + k - 1, panels{k, 2}), ...
+                'Interpreter', style.interpreter, 'FontSize', style.fontSize.title, 'FontWeight', 'normal', ...
+                'Color', style.ink);
             axPanel.Title.Units       = 'normalized';
             axPanel.Title.Position(2) = 1.1;
         end
@@ -272,9 +283,9 @@ classdef fig_tissue
         for iProtocol = 1:numel(names)
             plot(overlay, x + 0.005, 0.5, 's', 'MarkerSize', 5, 'MarkerFaceColor', colour(names{iProtocol}), ...
                 'MarkerEdgeColor', colour(names{iProtocol}));
-            labelHandle = text(overlay, x + 0.016, 0.5, er1.fig.protocol_label(names{iProtocol}), 'FontSize', ...
-                fontSize, ...
-                'Interpreter', style.interpreter, 'VerticalAlignment', 'middle', 'Color', style.ink);
+            labelHandle = text(overlay, x + 0.016, 0.5, er1.fig.protocol_label(names{iProtocol}), ...
+                'FontSize', fontSize, 'Interpreter', style.interpreter, 'VerticalAlignment', 'middle', ...
+                'Color', style.ink);
             x = labelHandle.Extent(1) + labelHandle.Extent(3) + 0.025;
         end
         x = x + 0.02;
@@ -283,14 +294,12 @@ classdef fig_tissue
                 'MarkerFaceColor', 'w', ...
                 'MarkerEdgeColor', commonStyle.muted);
         end
-        labelHandle = text(overlay, x + 0.034, 0.5, 'subject 1--3', 'FontSize', fontSize, 'Interpreter', ...
-            style.interpreter, ...
-            'VerticalAlignment', 'middle', 'Color', style.ink);
+        labelHandle = text(overlay, x + 0.034, 0.5, 'subject 1--3', 'FontSize', fontSize, ...
+            'Interpreter', style.interpreter, 'VerticalAlignment', 'middle', 'Color', style.ink);
         x = labelHandle.Extent(1) + labelHandle.Extent(3) + 0.045;
         plot(overlay, x + [0 0.02], [0.5 0.5], '-', 'Color', [0.7 0.7 0.7], 'LineWidth', 1.0);
-        text(overlay, x + 0.028, 0.5, 'range over protocols', 'FontSize', fontSize, 'Interpreter', ...
-            style.interpreter, ...
-            'VerticalAlignment', 'middle', 'Color', style.ink);
+        text(overlay, x + 0.028, 0.5, 'range over protocols', 'FontSize', fontSize, ...
+            'Interpreter', style.interpreter, 'VerticalAlignment', 'middle', 'Color', style.ink);
         er1.fig.save_figure(fig, fullfile(config.work, 'figures', 'eta_si_pd_models'));
         close(fig);
         end

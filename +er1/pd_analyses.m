@@ -1,34 +1,47 @@
 classdef pd_analyses
 %PD_ANALYSES Eta paper, analysis: proton density from the MP2RAGE signal (models, regions, MTV).
-%   Static methods, one per step, called as pd_analyses.<name>(config, ...); help pd_analyses.<name> gives the details.
+%   Static methods, one per step, called as er1.pd_analyses.<name>(config, ...); help er1.pd_analyses.<name> gives the
+%   details.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
 
     methods (Static)
 
-        function result = pd_models(config, session)
-        %PD_MODELS Eta paper (Figure S12): tissue PD from the radius of the signal pair, per protocol and signal model.
-        %   result = pd_analyses.pd_models(config) fits, for every subject and 0.9 mm protocol of ses-1 (session
-        %   'ses-2': the 0.6 mm protocols), the tissue PD of GM, WM and CSF (GM = 1) for three models: M0 (B1+ = 1, eta
-        %   0.96), MB (Sa2RAGE B1+, eta 0.96) and ME (B1+ and linear eta(R1)), as the ATR paper does for ME
-        %   (er1.util.fit_receive, same mask: brain, valid B1+ > minB1, R1 > minR1 in all three maps). A correct model
-        %   gives the same PD in every protocol of a session.
-        %   Summary: SD across protocols per subject and its mean, and the leave-one-protocol-out prediction error (PD
-        %   from the other protocols against the held-out one).
+        function result = pd_models(config, options)
+        %PD_MODELS Tissue PD from the radius of the signal pair, per protocol and signal model (Figure S12).
+        %   result = er1.pd_analyses.pd_models(config)
+        %   result = er1.pd_analyses.pd_models(config, 'Session', session)
         %
-        %   Reads:  recon (complex INV1/INV2); derivatives LUT JSON, ATR1D, ATR1DB1c, ATR1DEtaR1 + eta,
-        %           B1inMP2RAGE, B1valid, R1seg c1-c3
-        %   Writes: results/pd_models_<ses>.json, results/pd_models_<ses>.txt
+        %   Fits, for every subject and protocol of the session, the tissue PD of GM, WM and CSF (GM = 1) for three
+        %   models: M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+, eta 0.96) and ME (B1+ and linear eta(R1)), as the ATR paper
+        %   does for ME (er1.util.fit_receive; mask: brain, valid B1+ > minB1, R1 > minR1 in all three maps). A correct
+        %   model gives the same PD in every protocol of a session. Summary: SD across protocols per subject and its
+        %   mean, and the leave-one-protocol-out prediction error (PD from the other protocols against the held-out
+        %   one).
+        %
+        %   Inputs
+        %     config     struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Session'  'ses-1' (default: the 0.9 mm protocols) or 'ses-2' (the 0.6 mm protocols)
+        %
+        %   Outputs
+        %     result     struct of the tissue PD per subject, protocol and model, and the summary
+        %     files      results/pd_models_<ses>.{json,txt}
+        %
+        %   Reads: the complex images; derivatives ATR1D, ATR1DB1c, ATR1DEtaR1 and eta, B1inMP2RAGE, B1valid, R1seg
+        %   c1-c3.
         %
         %   See also er1.util.fit_receive, fig_tissue.pd_models.
 
         arguments
-            config (1, 1) struct = er1_setup()
-            session (1, :) char  = 'ses-1'
+            config (1, 1) struct        = er1.config.setup()
+            options.Session (1, :) char = 'ses-1'
         end
+        session = options.Session;
         % --- settings: PD fit, subjects and the protocols of the session; the three models ---
-        parameters    = er1.io.analysis_config(config);
+        parameters    = er1.config.analysis(config);
         fitParameters = parameters.pdFit;
         subjects      = {'sub-01', 'sub-02', 'sub-03'};
         if strcmp(session, 'ses-1')
@@ -37,16 +50,16 @@ classdef pd_analyses
             names = {'A600', 'B600', 'C600'};
         end
         models    = {'M0', 'MB', 'ME'};
-        protocols = er1.io.protocols(config, session);
-        read      = @(file) double(er1.io.read_nifti(file));
+        protocols = er1.config.protocols(config, 'Session', session);
+        read      = @(file) double(er1.data.read(file));
         result    = struct();
         % per subject and protocol: fit tissue PD with the R1 (and B1+, eta) of each model
         for subject = subjects
             for name = names
                 protocol         = protocols(strcmp({protocols.name}, name{1}));
                 % sequence parameters and the magnitude of the INV1/INV2 pair after removing their common phase
-                sequenceParameters = er1.io.mp2rage_parameters(config, subject{1}, protocol);
-                recon              = er1.io.recon_files(config, subject{1}, protocol);
+                [recon, side] = er1.data.recon_files(config, subject{1}, protocol);
+                sequence      = er1.model.sequence(side);
                 I1 = complex(read(recon.inv1Real), read(recon.inv1Imag));
                 I2 = complex(read(recon.inv2Real), read(recon.inv2Imag));
                 magnitude1Squared = abs(I1) .^ 2;
@@ -55,14 +68,14 @@ classdef pd_analyses
                     0.5 * sqrt((magnitude2Squared - magnitude1Squared) .^ 2 + 4 * real(conj(I1) .* I2) .^ 2));
                 clear I1 I2 magnitude1Squared magnitude2Squared
                 % tissue probabilities, the R1 maps of the three models, eta(R1), B1+ and where it is valid
-                tissueProbability  = arrayfun(@(n) read(er1.io.tissue_file(config, subject{1}, protocol, n)), 1:3, ...
+                tissueProbability  = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), 1:3, ...
                     'UniformOutput', false);
-                R1 = struct('M0', read(er1.io.find_derivative(config, subject{1}, protocol, 'ATR1D')), ...
-                    'MB', read(er1.io.find_derivative(config, subject{1}, protocol, 'ATR1DB1c')), ...
-                    'ME', read(er1.io.find_derivative(config, subject{1}, protocol, 'ATR1DEtaR1')));
-                eta     = read(er1.io.find_derivative(config, subject{1}, protocol, 'ATR1DEtaR1', 'eta'));
-                B1      = read(er1.io.find_derivative(config, subject{1}, protocol, 'B1inMP2RAGE', 'B1map'));
-                B1Valid = read(er1.io.find_derivative(config, subject{1}, protocol, 'B1valid', 'mask')) > 0.5;
+                R1 = struct('M0', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1D')), ...
+                    'MB', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DB1c')), ...
+                    'ME', read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1')));
+                eta     = read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1', 'Suffix', 'eta'));
+                B1      = read(er1.data.derivative(config, subject{1}, protocol, 'B1inMP2RAGE', 'Suffix', 'B1map'));
+                B1Valid = read(er1.data.derivative(config, subject{1}, protocol, 'B1valid', 'Suffix', 'mask')) > 0.5;
                 % voxels used: brain, valid B1+ above minB1, a signal, and R1 above minR1 in all three models
                 mask    = (tissueProbability{1} + tissueProbability{2} + tissueProbability{3}) ...
                     > parameters.brainThreshold & B1Valid & B1 > fitParameters.minB1 & magnitude > 0 & ...
@@ -90,13 +103,10 @@ classdef pd_analyses
                             etaModel = eta(index);
                     end
                     % model signal; q = measured / model = PD x receive field, which fit_receive separates
-                    S = er1.model.mp2rage_signal(sequenceParameters.TR, sequenceParameters.TIs, ...
-                        sequenceParameters.NZslices, sequenceParameters.TRFLASH, ...
-                        sequenceParameters.FlipDegrees(:)' .* B1Model, ...
-                        R1.(model{1})(index), etaModel);
+                    S = atr.model.signal(sequence, R1.(model{1})(index), 'B1', B1Model, 'Eta', etaModel);
                     signalRatio = magnitude(index) ./ vecnorm(S, 2, 2);
-                    pdTissue    = er1.util.fit_receive(signalRatio, mask, weights, pure, sigmaVoxels, ...
-                        fitParameters.iterations);
+                    pdTissue    = er1.util.fit_receive(signalRatio, mask, weights, pure, 'SigmaVoxels', sigmaVoxels, ...
+                        'Iterations', fitParameters.iterations);
                     result.(key).(model{1}) = struct('PD', pdTissue, 'n', sum(pure, 1));
                 end
                 fprintf('%s %s: WM/GM %s, CSF/GM %s (M0 MB ME)\n', subject{1}, name{1}, ...
@@ -149,51 +159,61 @@ classdef pd_analyses
         end
 
         function result = pd_mtv_regions(config, options)
-        %PD_MTV_REGIONS Eta paper (Discussion): is the regional eta better predicted by MTV = 1 - PD than by R1?
-        %   result = pd_analyses.pd_mtv_regions(config) fits, for every series of the 0.9 mm session (five protocols),
-        %   the voxel PD with model ME (Sa2RAGE B1+, linear eta(R1)): q = |s| / |S(R1; eta, B1+)| = A_rx PD, with the
-        %   smooth receive field and tissue PD of er1.util.fit_receive (Gaussian sigma SigmaMm, default 10 mm); voxel PD
-        %   = q /
-        %   A_rx, scaled so that the CSF median is 1, and MTV = 1 - PD (Mezer et al. 2013). Regional median PD per
-        %   series in the Neuromorphometrics regions (parenchyma: c3 < 0.1, c1 + c2 > 0.9; plus all GM and all WM),
-        %   averaged over the protocols, is merged with the regional eta fits of regions_analysis, and the regional eta
-        %   is regressed on R1, on MTV and on both (regions without the categories tissue and other). Note that this
-        %   mask, unlike that of the receive-field fit of the ATR paper, does not require R1 > 0.02 in the maps M0 and
-        %   MB.
+        %PD_MTV_REGIONS Is the regional eta better predicted by MTV = 1 - PD than by R1 (Discussion)?
+        %   result = er1.pd_analyses.pd_mtv_regions(config)
+        %   result = er1.pd_analyses.pd_mtv_regions(config, Name, Value)
         %
-        %   result = pd_analyses.pd_mtv_regions(config, 'SigmaMm', 20) tests the scale of the receive field;
-        %   'WriteMaps', true also writes the voxel PD as derivatives (desc PDs<sigma>, suffix PDmap).
+        %   Fits, for every series of the 0.9 mm session, the voxel PD with model ME (Sa2RAGE B1+, linear eta(R1)):
+        %   q = |S| / |S(R1; eta, B1+)| = A_rx PD, with the smooth receive field A_rx and tissue PD of
+        %   er1.util.fit_receive; voxel PD = q / A_rx, scaled so that the CSF median is 1, and MTV = 1 - PD (Mezer et
+        %   al. 2013). The regional median PD per series in the Neuromorphometrics regions (parenchyma: c3 < 0.1,
+        %   c1 + c2 > 0.9; plus all GM and all WM), averaged over the protocols, is merged with the regional eta fits of
+        %   er1.numbers.regions_analysis, and the regional eta is regressed on R1, on MTV and on both (regions without
+        %   the categories tissue and other). Unlike the receive-field fit of the ATR paper, this mask does not require
+        %   R1 > 0.02 in the maps M0 and MB.
         %
-        %   Reads:  recon (complex INV1/INV2); derivatives LUT JSON, ATR1DEtaR1 + eta, B1inMP2RAGE and
-        %           B1valid, R1seg c1-c3, Neuromorphometrics labels (atlas); results/eta_regions_summary.csv
-        %   Writes: results/pd_mtv_regions_s<sigma>.csv, results/pd_mtv_regions_s<sigma>.txt
+        %   Inputs
+        %     config         struct of paths (default: er1.config.setup())
         %
-        %   See also regions_analysis, er1.util.fit_receive.
+        %   Options
+        %     'SigmaMm'      Gaussian sigma of the receive field [mm] (default NaN: the value of config/analysis.json,
+        %                    10 mm); 20 tests the scale of the receive field
+        %     'WriteMaps'    true also writes the voxel PD as derivatives (desc PDs<sigma>, suffix PDmap; default false)
+        %     'Output'       false writes no results files (default true)
+        %
+        %   Outputs
+        %     result         struct of the regional table and the regressions
+        %     files          results/pd_mtv_regions_s<sigma>.{csv,txt}
+        %
+        %   Reads: the complex images; derivatives ATR1DEtaR1 and eta, B1inMP2RAGE, B1valid, R1seg c1-c3,
+        %   Neuromorphometrics labels; results/eta_regions_summary.csv.
+        %
+        %   See also er1.numbers.regions_analysis, er1.util.fit_receive.
 
         arguments
-            config (1, 1) struct             = er1_setup()
+            config (1, 1) struct             = er1.config.setup()
             options.SigmaMm (1, 1) double    = NaN
             options.WriteMaps (1, 1) logical = false
             options.Output (1, 1) logical    = true
         end
         % --- settings: PD fit (receive-field width SigmaMm), subjects and the five 0.9 mm protocols ---
-        parameters    = er1.io.analysis_config(config);
+        parameters    = er1.config.analysis(config);
         fitParameters = parameters.pdFit;
         if isnan(options.SigmaMm)
             options.SigmaMm = fitParameters.sigmaMm;
         end
         subjects  = {'sub-01', 'sub-02', 'sub-03'};
         names     = {'A900', 'B900', 'C900', 'D900', 'E900'};
-        protocols = er1.io.protocols(config, 'ses-1');
-        read      = @(file) double(er1.io.read_nifti(file));
+        protocols = er1.config.protocols(config, 'Session', 'ses-1');
+        read      = @(file) double(er1.data.read(file));
         % regional PD per 'subject|label', one value per protocol
         pdRegion = containers.Map('KeyType', 'char', 'ValueType', 'any');
         for subject = subjects
             for name = names
                 protocol         = protocols(strcmp({protocols.name}, name{1}));
                 % sequence parameters and the magnitude of the INV1/INV2 pair after removing their common phase
-                sequenceParameters = er1.io.mp2rage_parameters(config, subject{1}, protocol);
-                recon              = er1.io.recon_files(config, subject{1}, protocol);
+                [recon, side] = er1.data.recon_files(config, subject{1}, protocol);
+                sequence      = er1.model.sequence(side);
                 I1 = complex(read(recon.inv1Real), read(recon.inv1Imag));
                 I2 = complex(read(recon.inv2Real), read(recon.inv2Imag));
                 magnitude1Squared = abs(I1) .^ 2;
@@ -202,12 +222,12 @@ classdef pd_analyses
                     0.5 * sqrt((magnitude2Squared - magnitude1Squared) .^ 2 + 4 * real(conj(I1) .* I2) .^ 2));
                 clear I1 I2 magnitude1Squared magnitude2Squared
                 % tissue probabilities, R1 and eta of model ME, B1+ and where it is valid
-                tissueProbability       = arrayfun(@(n) read(er1.io.tissue_file(config, subject{1}, protocol, n)), ...
+                tissueProbability       = arrayfun(@(n) read(er1.data.tissue_file(config, subject{1}, protocol, n)), ...
                     1:3, 'UniformOutput', false);
-                R1      = read(er1.io.find_derivative(config, subject{1}, protocol, 'ATR1DEtaR1'));
-                eta     = read(er1.io.find_derivative(config, subject{1}, protocol, 'ATR1DEtaR1', 'eta'));
-                B1      = read(er1.io.find_derivative(config, subject{1}, protocol, 'B1inMP2RAGE', 'B1map'));
-                B1Valid = read(er1.io.find_derivative(config, subject{1}, protocol, 'B1valid', 'mask')) > 0.5;
+                R1      = read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1'));
+                eta     = read(er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1', 'Suffix', 'eta'));
+                B1      = read(er1.data.derivative(config, subject{1}, protocol, 'B1inMP2RAGE', 'Suffix', 'B1map'));
+                B1Valid = read(er1.data.derivative(config, subject{1}, protocol, 'B1valid', 'Suffix', 'mask')) > 0.5;
                 % voxels used: brain, valid B1+ above minB1, a signal and R1 above minR1
                 mask    = (tissueProbability{1} + tissueProbability{2} + tissueProbability{3}) ...
                     > parameters.brainThreshold & B1Valid & B1 > fitParameters.minB1 & magnitude > 0 & ...
@@ -221,12 +241,10 @@ classdef pd_analyses
                 pure        = [tissueProbability{1}(index), tissueProbability{2}(index), ...
                     tissueProbability{3}(index)] > parameters.tissueThreshold;
                 % q = measured / model signal = PD x receive field; voxel PD = q / A, scaled so that CSF = 1
-                S        = er1.model.mp2rage_signal(sequenceParameters.TR, sequenceParameters.TIs, ...
-                    sequenceParameters.NZslices, sequenceParameters.TRFLASH, ...
-                    sequenceParameters.FlipDegrees(:)' .* B1(index), R1(index), eta(index));
+                S        = atr.model.signal(sequence, R1(index), 'B1', B1(index), 'Eta', eta(index));
                 signalRatio       = magnitude(index) ./ vecnorm(S, 2, 2);
-                [~, receiveField] = er1.util.fit_receive(signalRatio, mask, weights, pure, sigmaVoxels, ...
-                    fitParameters.iterations);
+                [~, receiveField] = er1.util.fit_receive(signalRatio, mask, weights, pure, ...
+                    'SigmaVoxels', sigmaVoxels, 'Iterations', fitParameters.iterations);
                 pdVoxel   = signalRatio ./ receiveField;
                 pdVoxel   = pdVoxel / median(pdVoxel(pure(:, 3)));          % CSF = 1
                 PD        = zeros(size(mask));
@@ -235,12 +253,13 @@ classdef pd_analyses
                     output              = info;
                     output.Datatype     = 'single';
                     output.BitsPerPixel = 32;
-                    file             = er1.io.derivative_file(config, subject{1}, protocol, sprintf('PDs%g', ...
-                        options.SigmaMm), 'PDmap');
+                    file             = er1.data.output_file(config, subject{1}, protocol, sprintf('PDs%g', ...
+                        options.SigmaMm), 'Suffix', 'PDmap');
                     niftiwrite(single(PD), file, output);
                 end
                 % median PD per Neuromorphometrics region in the parenchyma (no CSF), plus all GM (1001) and WM (1002)
-                labels     = read(er1.io.find_derivative(config, subject{1}, protocol, 'neuromorphometrics', 'dseg'));
+                labels     = read(er1.data.derivative(config, subject{1}, protocol, 'neuromorphometrics', ...
+                    'Suffix', 'dseg'));
                 parenchyma = tissueProbability{3} < 0.1 ...
                     & (tissueProbability{1} + tissueProbability{2}) > parameters.tissueThreshold & mask;
                 labelValues = round(labels(parenchyma));
@@ -257,8 +276,9 @@ classdef pd_analyses
             end
         end
 
-        % join with the regional eta of eta_spatial.eta_regions (session 1): mean PD over the protocols, MTV = 1 - PD
-        regions = readtable(er1.io.find_result(config, 'eta_regions_summary.csv'), ...
+        % join with the regional eta of er1.eta_spatial.eta_regions (session 1): mean PD over the protocols, MTV = 1 -
+        % PD
+        regions = readtable(er1.data.result_file(config, 'eta_regions_summary.csv'), ...
             'TextType', 'string', 'Delimiter', ',');
         regions = regions(regions.ses == "ses-1", :);
         rows    = struct([]);

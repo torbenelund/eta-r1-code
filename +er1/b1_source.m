@@ -1,6 +1,7 @@
 classdef b1_source
 %B1_SOURCE Eta paper, analysis: B1+ fitted from the MP2RAGE protocols themselves, against the Sa2RAGE map (Figure S10).
-%   Static methods, one per step, called as b1_source.<name>(config, ...); help b1_source.<name> gives the details.
+%   Static methods, one per step, called as er1.b1_source.<name>(config, ...); help er1.b1_source.<name> gives the
+%   details.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
@@ -8,22 +9,35 @@ classdef b1_source
     methods (Static)
 
         function self_b1_fit(config, options)
-        %SELF_B1_FIT Eta paper (Figure S10): B1+ fitted from the five 0.9 mm MP2RAGE protocols, without the Sa2RAGE.
-        %   b1_source.self_b1_fit(config) fits, per subject and voxel of GM + WM (ses-1, C900 grid of the CAT12 results,
-        %   p1 + p2 > 0.5), the scale k of the Sa2RAGE B1+ map at which the five protocols A900-E900 give the most
-        %   similar R1 (model ME, leave-one-subject-out eta(R1) line): the R1 maps are smoothed FWHM mm within the mask
-        %   and turned into ATR with the Sa2RAGE B1+, then looked up again with k x B1+ for every k of KGrid (Newton
-        %   steps on the ATR), and the k of minimal variance over the protocols is found by a parabola. The map
-        %   k x B1map, smoothed FWHM mm within the mask, is the MP2RAGE-derived B1+.
+        %SELF_B1_FIT B1+ fitted from the five 0.9 mm MP2RAGE protocols, without the Sa2RAGE (Figure S10).
+        %   er1.b1_source.self_b1_fit(config)
+        %   er1.b1_source.self_b1_fit(config, Name, Value)
         %
-        %   Reads:  cat12/<sub>/vol/R1_protocol_ME.nii (cortex_maps.cortical_surfaces), the CAT12 tissue maps,
-        %           the Sa2RAGE B1+ of C900 (ses-1), results/eta_line.json
-        %   Writes: results/loo_b1/<sub>/B1_self5_s6.nii (read by b1_source.self_b1_600_maps)
+        %   Fits, per subject and voxel of GM + WM (ses-1, C900 grid of the CAT12 results, p1 + p2 > 0.5), the scale k
+        %   of the Sa2RAGE B1+ map at which the five protocols A900-E900 give the most similar R1 (model ME,
+        %   leave-one-subject-out eta(R1) line): the R1 maps are smoothed within the mask and turned into ATR with the
+        %   Sa2RAGE B1+, then looked up again with k B1+ for every k of 'KGrid' (Newton steps on the ATR), and the k of
+        %   minimal variance over the protocols is found by a parabola. The map k B1map, smoothed within the mask, is
+        %   the MP2RAGE-derived B1+.
         %
-        %   See also b1_source.self_b1_600_maps, b1_source.b1_source_numbers.
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Subjects'    subjects (default all three)
+        %     'FWHM'        smoothing [mm] (default 6)
+        %     'KGrid'       the scales k (default 0.60:0.01:1.55)
+        %
+        %   Outputs (files)
+        %     results/loo_b1/<sub>/B1_self5_s6.nii   read by er1.b1_source.self_b1_600_maps
+        %
+        %   Reads: <out>/cat12/<sub>/vol/R1_<protocol>_ME.nii (er1.cortex_maps.cortical_surfaces), the CAT12 tissue
+        %   maps, the Sa2RAGE B1+ of C900 (ses-1), results/eta_line.json.
+        %
+        %   See also er1.b1_source.self_b1_600_maps, er1.b1_source.b1_source_numbers.
 
         arguments
-            config (1, 1) struct        = er1_setup()
+            config (1, 1) struct        = er1.config.setup()
             options.Subjects cell       = {'sub-01', 'sub-02', 'sub-03'}
             options.FWHM (1, 1) double  = 6
             options.KGrid (1, :) double = 0.60:0.01:1.55
@@ -35,7 +49,7 @@ classdef b1_source
         protocolNames = {'A900', 'B900', 'C900', 'D900', 'E900'};
         nProtocols    = numel(protocolNames);
         session       = 'ses-1';
-        protocols     = er1.io.protocols(config, session);
+        protocols     = er1.config.protocols(config, 'Session', session);
         K             = options.KGrid;
         nK            = numel(K);
         stepK         = K(2) - K(1);
@@ -61,7 +75,8 @@ classdef b1_source
             % --- the five ME maps, the Sa2RAGE B1+ and the mask: GM + WM where every map and the B1+ are valid ---
             R1Volume      = spm_vol(fullfile(volumeFolder, 'R1_C900_ME.nii'));
             prob = @(iTissue) spm_read_vols(spm_vol(fullfile(cat12Folder, sprintf('p%dR1_%s.nii', iTissue, subject))));
-            B1   = spm_read_vols(spm_vol(er1.io.series_file(config, subject, session, 'C900', 'B1inMP2RAGE_B1map')));
+            B1   = spm_read_vols(spm_vol(er1.data.series_file(config, subject, [session '/C900'], ...
+                'B1inMP2RAGE_B1map')));
             R1Maps = zeros([R1Volume.dim nProtocols]);
             for iProtocol = 1:nProtocols
                 R1Maps(:, :, :, iProtocol) = spm_read_vols(spm_vol(fullfile(volumeFolder, sprintf('R1_%s_ME.nii', ...
@@ -75,13 +90,9 @@ classdef b1_source
             slopeOf = cell(1, nProtocols);
             for iProtocol = 1:nProtocols
                 protocol         = protocols(strcmp({protocols.name}, protocolNames{iProtocol}));
-                [~, side]        = er1.io.recon_files(config, subject, protocol);
-                TR               = side.RepetitionTimePreparation_s;
-                TI               = side.InversionTime_ms(:)' / 1e3;
-                FA               = side.FlipAngle_deg(:)';
-                ES               = side.EchoSpacing_ms / 1e3;
-                nPart            = side.Matrix(3) * [side.PartialFourier.slice - 0.5, 0.5];
-                atrOfR1          = @(R1Value) atr_of(TR, TI, nPart, ES, FA, R1Value, etaOf(R1Value), B1Mesh);
+                [~, side]        = er1.data.recon_files(config, subject, protocol);
+                sequence         = er1.model.sequence(side);
+                atrOfR1          = @(R1Value) atr_of(sequence, R1Value, etaOf(R1Value), B1Mesh);
                 stepR1           = 1e-3;
                 atrOf{iProtocol} = griddedInterpolant(R1Mesh, B1Mesh, atrOfR1(R1Mesh), 'linear', 'nearest');
                 slopeOf{iProtocol}     = griddedInterpolant(R1Mesh, B1Mesh, ...
@@ -139,26 +150,36 @@ classdef b1_source
         end
 
         function self_b1_600_maps(config, options)
-        %SELF_B1_600_MAPS Eta paper (Figure S10): 0.6 mm R1 maps of model ME with a B1+ fitted from MP2RAGE alone.
-        %   b1_source.self_b1_600_maps(config) replaces, for A600, B600 and C600 of session 2 (C600 grid,
-        %   cat12/<sub>/ses-2_C600/vol), the Sa2RAGE B1+ by the B1+ fitted from the five 0.9 mm MP2RAGE protocols of
-        %   session 1 (b1_source.self_b1_fit, results/loo_b1/<sub>/B1_self5_s6.nii, GM + WM of the C900 grid):
-        %     1. k = B1self / B1map(ses-1) is carried out of GM + WM by normalised Gaussian smoothing (FillFWHM mm;
-        %        k = 1 where there is no support), and B1+ = k x B1map(ses-1) (1 where the Sa2RAGE map is not valid);
+        %SELF_B1_600_MAPS 0.6 mm R1 maps of model ME with a B1+ fitted from MP2RAGE alone (Figure S10).
+        %   er1.b1_source.self_b1_600_maps(config)
+        %   er1.b1_source.self_b1_600_maps(config, Name, Value)
+        %
+        %   Replaces, for A600, B600 and C600 of session 2 (C600 grid, <out>/cat12/<sub>/ses-2_C600/vol), the Sa2RAGE
+        %   B1+ by the B1+ fitted from the five 0.9 mm MP2RAGE protocols of session 1 (er1.b1_source.self_b1_fit):
+        %     1. k = B1self / B1map(ses-1) is carried out of GM + WM by normalised Gaussian smoothing ('FillFWHM'; k = 1
+        %        where there is no support), and B1+ = k B1map(ses-1) (1 where the Sa2RAGE map is not valid);
         %     2. this map is sampled on the C600 grid after a rigid NMI coregistration of the ses-1 C900 |INV2| to the
         %        C600 |INV2|;
-        %     3. the model ME map of each protocol (eta(R1), pooled line) is turned back into ATR with the main B1+
-        %        (B1+ = 1 where not valid, as in the toolbox) and looked up again with the new B1+ (Newton steps on
-        %        the ATR);
-        %     4. the cross-protocol SD of the three maps after FWHM smoothing in GM + WM + CSF (as
-        %        cortex_maps.sd_volumes Set '600', CSF true).
-        %   Writes cat12/<sub>/ses-2_C600self5/vol: R1_protocol_ME.nii, s<FWHM>SD600CSF_ME.nii, B1_self5_inC600.nii and
-        %   B1_main_inC600.nii, read by b1_source.b1_source_numbers and fig_maps.b1_source_maps.
+        %     3. the model ME map of each protocol (eta(R1), pooled line) is turned back into ATR with the main B1+ (B1+
+        %        = 1 where not valid, as in the toolbox) and looked up again with the new B1+ (Newton steps on the ATR);
+        %     4. the cross-protocol SD of the three maps after smoothing in GM + WM + CSF (as
+        %        er1.cortex_maps.sd_volumes, Set '600').
         %
-        %   See also b1_source.self_b1_fit, b1_source.b1_source_numbers, fig_maps.b1_source_maps.
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Subjects'    subjects (default all three)
+        %     'FWHM'        smoothing of the R1 maps [mm] (default 6)
+        %     'FillFWHM'    smoothing that carries k out of GM + WM [mm] (default 15)
+        %
+        %   Outputs (files in <out>/cat12/<sub>/ses-2_C600self5/vol)
+        %     R1_<protocol>_ME.nii, s<FWHM>SD600CSF_ME.nii, B1_self5_inC600.nii, B1_main_inC600.nii
+        %
+        %   See also er1.b1_source.self_b1_fit, er1.b1_source.b1_source_numbers, fig_maps.b1_source_maps.
 
         arguments
-            config (1, 1) struct           = er1_setup()
+            config (1, 1) struct           = er1.config.setup()
             options.Subjects cell          = {'sub-01', 'sub-02', 'sub-03'}
             options.FWHM (1, 1) double     = 6
             options.FillFWHM (1, 1) double = 15
@@ -172,7 +193,7 @@ classdef b1_source
         etaOf      = @(R1Value) linePooled.intercept + linePooled.slope * min(max(R1Value, etaLine.anchorR1(1)), ...
             etaLine.anchorR1(2));
         protocolNames    = {'A600', 'B600', 'C600'};
-        protocols        = er1.io.protocols(config, session);
+        protocols        = er1.config.protocols(config, 'Session', session);
         R1Grid           = (0.15:0.005:3.6)';
         B1Grid           = 0.3:0.01:2.0;
         [R1Mesh, B1Mesh] = ndgrid(R1Grid, B1Grid);
@@ -190,8 +211,8 @@ classdef b1_source
             if ~isfolder(outputFolder)
                 mkdir(outputFolder);
             end
-            seriesFile   = @(acquisition, desc) er1.io.series_file(config, subject, session, acquisition, desc);
-            ses1File     = @(desc) er1.io.series_file(config, subject, 'ses-1', 'C900', desc);
+            seriesFile   = @(acquisition, desc) er1.data.series_file(config, subject, [session '/' acquisition], desc);
+            ses1File     = @(desc) er1.data.series_file(config, subject, 'ses-1/C900', desc);
             targetVolume = spm_vol(fullfile(inputFolder, 'R1_C600_ME.nii'));                      % target grid (C600)
 
             % --- the main Sa2RAGE B1+ of C600 (1 where not valid) ---
@@ -241,14 +262,10 @@ classdef b1_source
             % --- 3. per protocol: ATR of the ME map with the main B1+, looked up again with the new B1+ ---
             for iProtocol = 1:3
                 protocol  = protocols(strcmp({protocols.name}, protocolNames{iProtocol}));
-                [~, side] = er1.io.recon_files(config, subject, protocol);
-                TR        = side.RepetitionTimePreparation_s;
-                TI        = side.InversionTime_ms(:)' / 1e3;
-                FA        = side.FlipAngle_deg(:)';
-                ES        = side.EchoSpacing_ms / 1e3;
-                nPart     = side.Matrix(3) * [side.PartialFourier.slice - 0.5, 0.5];
+                [~, side] = er1.data.recon_files(config, subject, protocol);
+                sequence  = er1.model.sequence(side);
                 % ATR on the (R1, B1+) grid and its slope dATR/dR1 (central difference, wrapped)
-                atrOfR1 = @(R1Value) atr_of(TR, TI, nPart, ES, FA, R1Value, etaOf(R1Value), B1Mesh);
+                atrOfR1 = @(R1Value) atr_of(sequence, R1Value, etaOf(R1Value), B1Mesh);
                 stepR1  = 1e-3;
                 atrOf   = griddedInterpolant(R1Mesh, B1Mesh, atrOfR1(R1Mesh), 'linear', 'nearest');
                 slopeOf = griddedInterpolant(R1Mesh, B1Mesh, ...
@@ -276,7 +293,8 @@ classdef b1_source
                 spm_write_vol(outputVolume, R1Output);
             end
 
-            % --- 4. SD over the three protocols after smoothing in GM + WM + CSF (as cortex_maps.sd_volumes Set '600',
+            % --- 4. SD over the three protocols after smoothing in GM + WM + CSF (as er1.cortex_maps.sd_volumes Set
+            % '600',
             % CSF true) ---
             cat12Folder = fullfile(cat12Derivatives(1).folder, cat12Derivatives(1).name, subject, 'ses-2_C600');
             base        = ['R1_' subject '_ses2_C600'];
@@ -324,31 +342,48 @@ classdef b1_source
         end
 
         function output = b1_source_numbers(config, options)
-        %B1_SOURCE_NUMBERS Eta paper: where the 0.6 mm protocols disagree, and what an MP2RAGE-derived B1+ changes.
-        %   For A600, B600 and C600 (model ME) in the C600 grid, with B1+ from the session-2 Sa2RAGE
-        %   (cat12/<sub>/ses-2_C600) and from the five 0.9 mm MP2RAGE protocols of session 1
-        %   (b1_source.self_b1_600_maps; cat12/<sub>/ses-2_C600self5), the R1 maps are smoothed FWHM mm within
-        %   GM + WM + CSF (as cortex_maps.sd_volumes) and, in the voxels with the highest cross-protocol SD under
-        %   Sa2RAGE B1+ (top options.TopPct %), the following are computed per subject:
-        %     shareB      fraction of the summed squared deviations from the protocol mean carried by B600 (and A, C)
-        %     BA, CA      median of the voxel-wise differences B600 - A600 and C600 - A600 [s^-1], for both B1+ maps
-        %     sdTop       median SD in these voxels, for both maps; stillTop: fraction of them still above the threshold
-        %     sdAll       median SD in the whole mask, for both maps
-        %     b1Top/b1All median Sa2RAGE B1+ in these voxels / in the mask
-        %     dip         local drop of B1+: at each brain voxel (GM + WM + CSF, valid Sa2RAGE), the maximum of B1+
-        %                 over brain voxels within options.DipRadius mm divided by B1+, minus 1 [%]; for the Sa2RAGE map
-        %                 smoothed FWHM mm (normalised over its valid voxels), the unsmoothed Sa2RAGE map and the
-        %                 MP2RAGE-derived map: median and fraction above options.DipPct %, in the top voxels and in the
-        %                 rest
-        %   and the look-up sensitivity dR1/dln(B1+) of the three protocols (pooled eta line) at R1 = options.R1Sens and
-        %   B1+ = options.B1Sens, and (sensTissue) at each subject's GM and WM median R1 (model ME, mean over A600,
-        %   B600, C600) and median Sa2RAGE B1+ of the 0.6 mm session (results/eta_numbers.json). Writes
-        %   results/b1source_600.json.
+        %B1_SOURCE_NUMBERS Where the 0.6 mm protocols disagree, and what an MP2RAGE-derived B1+ changes.
+        %   output = er1.b1_source.b1_source_numbers(config)
+        %   output = er1.b1_source.b1_source_numbers(config, Name, Value)
         %
-        %   See also b1_source.self_b1_600_maps, fig_maps.b1_source_maps, eta_keys.
+        %   For A600, B600 and C600 (model ME) in the C600 grid, with B1+ from the session-2 Sa2RAGE and from the five
+        %   0.9 mm MP2RAGE protocols of session 1 (er1.b1_source.self_b1_600_maps), the R1 maps are smoothed within
+        %   GM + WM + CSF (as er1.cortex_maps.sd_volumes) and, in the voxels with the highest cross-protocol SD under
+        %   Sa2RAGE B1+ (top 'TopPct' %), the following are computed per subject:
+        %     shareB       fraction of the summed squared deviations from the protocol mean carried by B600 (and A, C)
+        %     BA, CA       median of the voxel-wise differences B600 - A600 and C600 - A600 [s^-1], for both B1+ maps
+        %     sdTop        median SD in these voxels, for both maps; stillTop: share of them still above the threshold
+        %     sdAll        median SD in the whole mask, for both maps
+        %     b1Top/b1All  median Sa2RAGE B1+ in these voxels / in the mask
+        %     dip          local drop of B1+: at each brain voxel, the maximum of B1+ over brain voxels within
+        %                  'DipRadius' divided by B1+, minus 1 [%]; for the smoothed and the unsmoothed Sa2RAGE map and
+        %                  the MP2RAGE-derived map: median and share above 'DipPct', in the top voxels and the rest
+        %   and the look-up sensitivity dR1/dln(B1+) of the three protocols (pooled eta line) at R1 = 'R1Sens' and
+        %   B1+ = 'B1Sens', and (sensTissue) at each subject's GM and WM median R1 and median Sa2RAGE B1+ of the 0.6 mm
+        %   session.
+        %
+        %   Inputs
+        %     config         struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Subjects'     subjects (default all three)
+        %     'FWHM'         smoothing [mm] (default 6)
+        %     'TopPct'       share of voxels with the highest SD [%] (default 2)
+        %     'R1Sens'       R1 of the sensitivity [s^-1] (default 1.0)
+        %     'B1Sens'       B1+ of the sensitivity (default 0.85)
+        %     'DipRadius'    radius of the local maximum [mm] (default 10)
+        %     'DipPct'       threshold of a dip [%] (default 10)
+        %
+        %   Outputs
+        %     output         struct of the numbers above
+        %     file           results/b1source_600.json
+        %
+        %   Reads: <out>/cat12/<sub>/ses-2_C600[self5]/vol; results/eta_numbers.json, results/eta_line.json.
+        %
+        %   See also er1.b1_source.self_b1_600_maps, fig_maps.b1_source_maps, er1.numbers.eta_keys.
 
         arguments
-            config (1, 1) struct            = er1_setup()
+            config (1, 1) struct            = er1.config.setup()
             options.Subjects cell           = {'sub-01', 'sub-02', 'sub-03'}
             options.FWHM (1, 1) double      = 6
             options.TopPct (1, 1) double    = 2
@@ -401,9 +436,9 @@ classdef b1_source
                 dipResults.(tag{k}).stillTop = mean(sdVolume(top) > sdThreshold);
             end
             % B1+ maps (C600 grid): Sa2RAGE as written by the pipeline, MP2RAGE-derived as written by
-            % b1_source.self_b1_600_maps
+            % er1.b1_source.self_b1_600_maps
             % Sa2RAGE B1+ in the top voxels and in the mask
-            B1Volume  = spm_vol(er1.io.series_file(config, subject, 'ses-2', 'C600', 'B1inMP2RAGE_B1map'));
+            B1Volume  = spm_vol(er1.data.series_file(config, subject, 'ses-2/C600', 'B1inMP2RAGE_B1map'));
             B1Sa2rage = spm_read_vols(B1Volume);
             B1Mp2rage = spm_read_vols(spm_vol(fullfile(config.work, 'cat12', subject, source{2}, 'vol', ...
                 'B1_self5_inC600.nii')));
@@ -523,9 +558,9 @@ function B1 = clamp_b1(B1, B1Grid)
 B1 = min(max(B1, B1Grid(1)), B1Grid(end));
 end
 
-function atrValue = atr_of(TR, TI, nPart, ES, FA, R1, eta, B1)
-S         = er1.model.mp2rage_signal(TR, TI, nPart, ES, B1(:) * FA, R1(:), eta(:));
-[~, ~, atrValue] = er1.model.contrasts(S(:, 1), S(:, 2));
+function atrValue = atr_of(sequence, R1, eta, B1)
+S                = atr.model.signal(sequence, R1(:), 'B1', B1(:), 'Eta', eta(:));
+[~, ~, atrValue] = atr.model.contrasts(S(:, 1), S(:, 2));
 atrValue         = reshape(atrValue, size(R1));
 end
 
@@ -538,18 +573,14 @@ function result = sensitivity(config, R1Tissue, B1Tissue, protocolNames)
 J          = jsondecode(fileread(fullfile(config.work, 'results', 'eta_line.json')));
 pooledLine = J.pooled;
 eta        = @(R1Value) pooledLine.intercept + pooledLine.slope * min(max(R1Value, J.anchorR1(1)), J.anchorR1(2));
-protocols  = er1.io.protocols(config, 'ses-2');
+protocols  = er1.config.protocols(config, 'Session', 'ses-2');
 R1Grid     = (0.15:0.0005:3)';
 % per protocol: the R1 at which the ATR equals that of (r1, b1) when B1+ is 5 % higher (sub-02 sidecars)
 for iProtocol = 1:numel(protocolNames)
     protocol    = protocols(strcmp({protocols.name}, protocolNames{iProtocol}));
-    [~, side]   = er1.io.recon_files(config, 'sub-02', protocol);
-    TR          = side.RepetitionTimePreparation_s;
-    TI          = side.InversionTime_ms(:)' / 1e3;
-    FA          = side.FlipAngle_deg(:)';
-    ES          = side.EchoSpacing_ms / 1e3;
-    nPart       = side.Matrix(3) * [side.PartialFourier.slice - 0.5, 0.5];
-    atrOf       = @(R1Value, B1Value) atr_of(TR, TI, nPart, ES, FA, R1Value, eta(R1Value), B1Value);
+    [~, side]   = er1.data.recon_files(config, 'sub-02', protocol);
+    sequence    = er1.model.sequence(side);
+    atrOf       = @(R1Value, B1Value) atr_of(sequence, R1Value, eta(R1Value), B1Value);
     atrTissue   = atrOf(R1Tissue, B1Tissue);
     atrHigherB1 = atrOf(R1Grid, B1Tissue * 1.05 + 0 * R1Grid);
     [~, i]      = min(abs(mod(atrHigherB1 - atrTissue + 0.5, 1) - 0.5));

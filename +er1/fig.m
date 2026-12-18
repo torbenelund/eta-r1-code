@@ -333,7 +333,7 @@ classdef fig
         yLimits     = ylim(axBar);
         yBaseline   = yLimits(2) + options.Drop / barHeightCm * diff(yLimits);
         if position(2) * figCm(4) - options.Drop - 0.12 < 0
-            warning('atr:fig:colour_bar', ...
+            warning('er1:fig:colour_bar', ...
                 'colour bar "%s": text below the baseline leaves the figure (raise the bar by %.2f cm)', ...
                 label, 0.12 + options.Drop - position(2) * figCm(4));
         end
@@ -355,25 +355,47 @@ classdef fig
             'Interpreter', style.interpreter, 'FontSize', fontSize);
         end
 
-        function draw_frame(ax, lineWidth, colour)
+        function draw_frame(ax, options)
         %DRAW_FRAME Draw the top and right edges of an axes box without mirrored ticks (as matplotlib's spines).
-        %   er1.fig.draw_frame(ax, lineWidth, colour) needs ax.Box = 'off' and fixed XLim/YLim.
+        %   er1.fig.draw_frame(ax)
+        %   er1.fig.draw_frame(ax, Name, Value)
+        %
+        %   Needs ax.Box = 'off' and fixed XLim and YLim.
+        %
+        %   Inputs
+        %     ax          the axes
+        %
+        %   Options
+        %     'LineWidth'  line width in points (default 0.6)
+        %     'Colour'     line colour (default 'k')
 
         arguments
             ax (1, 1) matlab.graphics.axis.Axes
-            lineWidth (1, 1) double = 0.6
-            colour                  = 'k'
+            options.LineWidth (1, 1) double = 0.6
+            options.Colour                  = 'k'
         end
+        lineWidth = options.LineWidth;
+        colour    = options.Colour;
+
         xLimits = ax.XLim;
         yLimits = ax.YLim;
-        plot(ax, xLimits([1 2 2]), yLimits([2 2 1]), '-', 'Color', colour, 'LineWidth', lineWidth, 'Clipping', ...
-            'off', ...
-            'HandleVisibility', 'off');
+        plot(ax, xLimits([1 2 2]), yLimits([2 2 1]), '-', 'Color', colour, 'LineWidth', lineWidth, ...
+            'Clipping', 'off', 'HandleVisibility', 'off');
         end
 
         function rgb = hex_to_rgb(hex)
-        %HEX2RGB Convert '#rrggbb' to an RGB triplet in [0, 1].
+        %HEX_TO_RGB Convert '#rrggbb' to an RGB triplet in [0, 1].
+        %   rgb = er1.fig.hex_to_rgb(hex)
+        %
+        %   Inputs
+        %     hex      colour as '#rrggbb'
+        %
+        %   Outputs
+        %     rgb      1 x 3 RGB in [0, 1]
 
+        arguments
+            hex {mustBeTextScalar}
+        end
         rgb = double(sscanf(hex(2:end), '%2x', [1 3])) / 255;
         end
 
@@ -425,8 +447,8 @@ classdef fig
         labels = gobjects(1, numel(entries));
         for k = 1:numel(entries)
             labels(k) = text(overlay, 0, yCentre(k), entries(k).label, 'Interpreter', options.Interpreter, ...
-                'FontSize', fontSize, 'VerticalAlignment', 'middle', 'HorizontalAlignment', 'left', 'Color', ...
-                options.TextColour);
+                'FontSize', fontSize, 'VerticalAlignment', 'middle', 'HorizontalAlignment', 'left', ...
+                'Color', options.TextColour);
         end
         % horizontal layout: handle, padding, text
         handleLength = options.HandleLength * fontSize * xPerPt;
@@ -448,21 +470,32 @@ classdef fig
             elseif strcmp(lineSpec, marker)
                 plot(overlay, mean(xHandle), yCentre(k), lineSpec, entries(k).props{:});
             else                                            % line with one marker in the middle (as matplotlib)
-                plot(overlay, xHandle, yCentre(k) * [1 1], erase(lineSpec, marker), entries(k).props{:}, 'Marker', ...
-                    'none');
+                plot(overlay, xHandle, yCentre(k) * [1 1], erase(lineSpec, marker), entries(k).props{:}, ...
+                    'Marker', 'none');
                 plot(overlay, mean(xHandle), yCentre(k), marker, entries(k).props{:});
             end
         end
         end
 
-        function ticks = nice_ticks(high, maxBins)
+        function ticks = nice_ticks(high, options)
         %NICE_TICKS Tick values 0:step:high with a 1-2-2.5-5 step and at most maxBins intervals (as MaxNLocator).
-        %   ticks = er1.fig.nice_ticks(high, maxBins)
+        %   ticks = er1.fig.nice_ticks(high)
+        %   ticks = er1.fig.nice_ticks(high, 'MaxBins', maxBins)
+        %
+        %   Inputs
+        %     high       upper end of the axis (positive)
+        %
+        %   Options
+        %     'MaxBins'  the largest number of intervals (default 4)
+        %
+        %   Outputs
+        %     ticks      row vector 0:step:high
 
         arguments
             high (1, 1) double {mustBePositive}
-            maxBins (1, 1) double {mustBePositive, mustBeInteger} = 4
+            options.MaxBins (1, 1) double {mustBePositive, mustBeInteger} = 4
         end
+        maxBins = options.MaxBins;
         % smallest step of the 1-2-2.5-5 series that covers high in maxBins intervals
         rawStep = high / maxBins;
         decade  = 10 ^ floor(log10(rawStep));
@@ -472,11 +505,22 @@ classdef fig
         end
 
         function labelText = protocol_label(name)
-        %PROT_LABEL LaTeX label of a protocol name with the resolution as subscript, e.g. 'A900' -> 'A$_{900}$'.
-        %   label = er1.fig.protocol_label(name) also handles 'C900Normal' -> 'C$_{900}$ Normal'. A cell or string array
-        %   gives a cell array. For text with Interpreter 'latex'.
+        %PROTOCOL_LABEL LaTeX label of a protocol name with the resolution as subscript, e.g. 'A900' -> 'A$_{900}$'.
+        %   labelText = er1.fig.protocol_label(name)
+        %
+        %   Also handles 'C900Normal' -> 'C$_{900}$ Normal'. For text with Interpreter 'latex'.
+        %
+        %   Inputs
+        %     name        protocol name (char or string), or a cell or string array of names
+        %
+        %   Outputs
+        %     labelText   char, or a cell array of char for several names
 
         % a list of names: one label each
+
+        arguments
+            name {mustBeText}
+        end
         if iscell(name) || (isstring(name) && ~isscalar(name))
             labelText = cellfun(@er1.fig.protocol_label, cellstr(name), 'UniformOutput', false);
             return
@@ -494,13 +538,25 @@ classdef fig
         end
         end
 
-        function files = save_figure(fig, pathNoExtension, dpi)
+        function files = save_figure(fig, pathNoExtension, options)
         %SAVE_FIGURE Save a figure as vector PDF and PNG, keeping the figure size (no cropping).
-        %   files = er1.fig.save_figure(fig, pathNoExtension, dpi) writes pathNoExtension.pdf and pathNoExtension.png
-        %   (default 300 dpi).
+        %   files = er1.fig.save_figure(fig, pathNoExtension)
+        %   files = er1.fig.save_figure(..., 'Resolution', dpi)
+        %
+        %   Inputs
+        %     fig               the figure
+        %     pathNoExtension   output path without extension; its folder is created if needed
+        %
+        %   Options
+        %     'Resolution'      resolution of the PNG [dpi] (default 300)
+        %
+        %   Outputs
+        %     files             the written files, pathNoExtension.pdf and pathNoExtension.png
 
-        if nargin < 3
-            dpi = 300;
+        arguments
+            fig (1, 1) {mustBeA(fig, 'matlab.ui.Figure')}
+            pathNoExtension {mustBeTextScalar}
+            options.Resolution (1, 1) double {mustBePositive} = 300
         end
         % create the output folder if needed
         outputFolder = fileparts(pathNoExtension);
@@ -509,7 +565,7 @@ classdef fig
         end
         files = {[pathNoExtension '.pdf'], [pathNoExtension '.png']};
         exportgraphics(fig, files{1}, 'ContentType', 'vector', 'Padding', 'figure');
-        exportgraphics(fig, files{2}, 'Resolution', dpi, 'Padding', 'figure');
+        exportgraphics(fig, files{2}, 'Resolution', options.Resolution, 'Padding', 'figure');
         end
 
         function figureStyle = style()
@@ -535,12 +591,16 @@ classdef fig
         %   commonStyle = er1.fig.common(style) with style = er1.fig.style() returns
         %     c.tissue.CSF/GM/WM   tissue colours; c.subMarker   markers of subjects 1-3 (o, s, d)
         %     c.muted, c.grid      colours
-        %     c.row_axes(fig, widthRatios, left, right, bottom, top, wspace)   one row of axes (matplotlib-like spacing)
+        %     c.row_axes(fig, widthRatios, [left right bottom top], wspace)   one row of axes (as matplotlib)
         %     c.labels(a, xlabel, ylabel, title)   axis style, labels and a left-aligned panel title
         %
         %   See also er1.fig.style.
 
         % tissue colours, subject markers and the helpers below
+
+        arguments
+            style (1, 1) struct
+        end
         hex         = @er1.fig.hex_to_rgb;
         commonStyle.tissue    = struct('CSF', hex('#2a78d6'), 'GM', hex('#7a7a74'), 'WM', hex('#c2185b'));
         commonStyle.subMarker = {'o', 's', 'd'};
@@ -556,8 +616,19 @@ end
 
 % --- local functions ---
 
-function ax = row_axes(fig, ratios, left, right, bottom, top, wspace)
-% One row of axes with widths in the given ratios and a gap of wspace x the mean width (matplotlib's gridspec).
+function ax = row_axes(fig, ratios, extent, wspace)
+% One row of axes with widths in the given ratios and a gap of wspace x the mean width (matplotlib's gridspec),
+% within extent = [left right bottom top] (normalised figure units).
+arguments
+    fig (1, 1) {mustBeA(fig, 'matlab.ui.Figure')}
+    ratios (1, :) double {mustBePositive}
+    extent (1, 4) double
+    wspace (1, 1) double {mustBeNonnegative}
+end
+left   = extent(1);
+right  = extent(2);
+bottom = extent(3);
+top    = extent(4);
 nAxes = numel(ratios);
 unit  = (right - left) / (sum(ratios) + wspace * mean(ratios) * (nAxes - 1));
 gap   = wspace * mean(ratios) * unit;

@@ -1,6 +1,7 @@
 classdef cortex_maps
 %CORTEX_MAPS Eta paper, pipeline: R1 at mid-cortex and in the volume, its cross-protocol SD, thickness against eta.
-%   Static methods, one per step, called as cortex_maps.<name>(config, ...); help cortex_maps.<name> gives the details.
+%   Static methods, one per step, called as er1.cortex_maps.<name>(config, ...); help er1.cortex_maps.<name> gives the
+%   details.
 
 % Torben Ellegaard Lund
 % Copyright (C) 2026 Torben Ellegaard Lund. MIT licence, see LICENSE.
@@ -8,44 +9,56 @@ classdef cortex_maps
     methods (Static)
 
         function cortical_surfaces(config, options)
-        %CORTICAL_SURFACES Eta paper (Figures 7, S4): R1 of every protocol and model on one mid-GM surface.
-        %   cortex_maps.cortical_surfaces(config) builds, per subject, the cortical surface of the reference series
-        %   (C900, model ME: Sa2RAGE B1+ and eta(R1)) with CAT12 and samples on it the R1 of the five 0.9 mm protocols
-        %   (A-E900) for five models: M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+, eta 0.96), MBc (Sa2RAGE B1+, one constant
-        %   eta options.EtaConst, the eta at which the GM and WM cross-protocol SDs of the constant-eta sweep
-        %   eta_checks.eta_sweep cross; computed here from the recon with the look-ups of eta_checks.eta_sweep), M0E
-        %   (B1+ = 1, eta(R1)) and ME (Sa2RAGE B1+, eta(R1)). As in the 2D-LUT paper (Ruijters et al. 2025;
+        %CORTICAL_SURFACES R1 of every protocol and model on one mid-GM surface (Figures 7, S4).
+        %   er1.cortex_maps.cortical_surfaces(config)
+        %   er1.cortex_maps.cortical_surfaces(config, Name, Value)
+        %
+        %   Builds, per subject, the cortical surface of the reference series (model ME: Sa2RAGE B1+ and eta(R1)) with
+        %   CAT12 and samples on it the R1 of the protocols for five models: M0 (B1+ = 1, eta 0.96), MB (Sa2RAGE B1+,
+        %   eta 0.96), MBc (Sa2RAGE B1+, the constant eta 'EtaConst' at which the GM and WM cross-protocol SDs of the
+        %   constant-eta sweep cross; computed here with the look-ups of er1.eta_checks.eta_sweep), M0E (B1+ = 1,
+        %   eta(R1)) and ME (Sa2RAGE B1+, eta(R1)). As in the 2D-LUT paper (Ruijters et al. 2025;
         %   github.com/torbenelund/2D-lookup-tools-for-MP2RAGE):
-        %     1. CAT12 segmentation and surfaces of the C900 ME R1 map (CAT input: the R1 map).
-        %     2. Each protocol rigidly registered to C900 (|INV2|, NMI, as eta_spatial.eta_map) and its four R1 maps
-        %        resliced into the C900 grid (trilinear).
-        %     3. Mean curvature of the equi-volume mid-GM layer surface (CAT_Central2Pial -equivolume, CAT_DumpCurv)
-        %        on the subject's mesh.
+        %     1. CAT12 segmentation and surfaces of the reference ME R1 map (CAT input: the R1 map).
+        %     2. Each protocol rigidly registered to the reference (|INV2|, NMI, as er1.eta_spatial.eta_map) and its R1
+        %        maps resliced into the reference grid (trilinear).
+        %     3. Mean curvature of the equi-volume mid-GM layer surface (CAT_Central2Pial -equivolume, CAT_DumpCurv) on
+        %        the subject's mesh.
         %     4. Sampling at the equi-volume mid-GM depth (vol2surf, relative equi-volume mapping, GM, start = end = 0,
-        %        trilinear; all maps in one batch). The curvature trend (polynomial of order options.CurvOrder, default
-        %        2: C and C^2) is regressed out of each unsmoothed sample on the subject's mesh (both hemispheres; mean
-        %        kept), which is then resampled to the 164k FreeSurfer average mesh (both hemispheres merged) with FWHM
-        %        options.FWHM on the surface, all maps in one call. The 2D-LUT paper (order 1) fits the smoothed
-        %        average-mesh maps instead, which leaves a non-linear residual against the local curvature (check on
-        %        B900, Nov 2026).
+        %        trilinear; all maps in one batch). The curvature trend (polynomial of order 'CurvOrder': C and C^2) is
+        %        regressed out of each unsmoothed sample on the subject's mesh (both hemispheres; mean kept), which is
+        %        then resampled to the 164k FreeSurfer average mesh (both hemispheres merged) with FWHM 'FWHM' on the
+        %        surface. The 2D-LUT paper (order 1) fits the smoothed average-mesh maps instead, which leaves a
+        %        non-linear residual against the local curvature.
         %
-        %   Options: Subjects, FWHM (6 mm), Overwrite (false; the CAT12 run is reused when its surfaces exist), Resample
-        %   (false; true redoes steps 3-4 only), EtaConst (0.84, key eta/sweep/cross/eta), CurvOrder (2), Session
-        %   ('ses-1'), Reference (series whose ME map gives the surface, 'C900'), Protocols (series sampled on it,
-        %   A-E900), Tag (subfolder of <work>/cat12/<sub>/ and suffix of the CAT12 name; '' for the 0.9 mm set). The
-        %   0.6 mm set of the eta paper: Session 'ses-2', Reference 'C600', Protocols {A600 B600 C600}, Tag
-        %   'ses-2_C600' (0.6 mm surface on 0.6 mm data).
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
         %
-        %   Reads:  derivatives ATR1D, ATR1DB1c, ATR1DEtaR1, ATR1DEtaR1noB1, mag inv2, head mask, B1inMP2RAGE,
-        %           B1valid of ses-1 A-E900; recon (complex INV1/INV2, sidecars) for MBc
-        %   Writes: <work>/cat12/<sub>/ (CAT12 input; resliced volumes vol/; surface data surf/:
-        %           s<FWHM>.mesh.curvcor.R1EqVol050_protocol_<model>.gii);
-        %           CAT12 output, layer surfaces and native-mesh samples in <work>/cat12/derivatives/CAT*/<sub>/
+        %   Options
+        %     'Subjects'    subjects (default all three)
+        %     'FWHM'        smoothing on the surface [mm] (default 6)
+        %     'Overwrite'   true reruns CAT12 (default false: the CAT12 run is reused when its surfaces exist)
+        %     'Resample'    true redoes steps 3-4 only (default false)
+        %     'EtaConst'    the constant eta of model MBc (default 0.84, key eta/sweep/cross/eta)
+        %     'CurvOrder'   order of the curvature regression (default 2)
+        %     'Session'     session (default 'ses-1')
+        %     'Reference'   series whose ME map gives the surface (default 'C900')
+        %     'Protocols'   series sampled on it (default A-E900)
+        %     'Tag'         subfolder of <out>/cat12/<sub>/ and suffix of the CAT12 name ('' (default) for the 0.9 mm
+        %                   set; the 0.6 mm set: 'Session' 'ses-2', 'Reference' 'C600', 'Protocols' {A600 B600 C600},
+        %                   'Tag' 'ses-2_C600')
         %
-        %   See also cortex_maps.sd_volumes, fig_maps.cortex.
+        %   Outputs (files in <out>/cat12)
+        %     <sub>/[<Tag>/]: CAT12 input, resliced volumes vol/, surface data surf/ (s<FWHM>.mesh.curvcor.R1EqVol050_
+        %     <protocol>_<model>.gii); CAT12 output, layer surfaces and native-mesh samples in derivatives/CAT*/<sub>/
+        %
+        %   Reads: derivatives ATR1D, ATR1DB1c, ATR1DEtaR1, ATR1DEtaR1noB1, mag inv2, head mask, B1inMP2RAGE, B1valid;
+        %   the complex images and sidecars for MBc.
+        %
+        %   See also er1.cortex_maps.sd_volumes, fig_maps.cortex.
 
         arguments
-            config (1, 1) struct             = er1_setup()
+            config (1, 1) struct             = er1.config.setup()
             options.Subjects cell            = {'sub-01', 'sub-02', 'sub-03'}
             options.FWHM (1, 1) double       = 6
             options.Overwrite (1, 1) logical = false
@@ -62,12 +75,12 @@ classdef cortex_maps
         spm_jobman('initcfg');
         cat_get_defaults('extopts.expertgui', 2);
         % settings: protocols, reference series, models and file names
-        parameters    = er1.io.analysis_config(config);
-        protocols     = er1.io.protocols(config, options.Session);
+        parameters    = er1.config.analysis(config);
+        protocols     = er1.config.protocols(config, 'Session', options.Session);
         names         = options.Protocols;
         reference     = protocols(strcmp({protocols.name}, options.Reference));
         models        = {'M0', 'MB', 'MBc', 'M0E', 'ME'};
-        magnitudeFile = @(subject, protocol) er1.io.find_derivative(config, subject, protocol, 'mag', 'inv2');
+        magnitudeFile = @(subject, protocol) er1.data.derivative(config, subject, protocol, 'mag', 'Suffix', 'inv2');
         r1file        = @(subject, protocol, model) model_file(config, subject, protocol, model);
         for subject = options.Subjects
             % output folders vol/ (resliced R1) and surf/ (surface samples) of this subject and set
@@ -141,7 +154,7 @@ classdef cortex_maps
                 for model = need
                     if strcmp(model{1}, 'MBc')
                         protocolVolume = spm_vol(r1file(subject{1}, protocol, 'MB'));     % same grid
-                        R1Map  = er1.model.constant_eta_r1(config, subject{1}, protocol, options.EtaConst, parameters);
+                        R1Map  = er1.model.constant_eta_r1(config, subject{1}, protocol, options.EtaConst);
                     else
                         protocolVolume = spm_vol(r1file(subject{1}, protocol, model{1}));
                         R1Map          = spm_read_vols(protocolVolume);
@@ -254,25 +267,36 @@ classdef cortex_maps
         end
 
         function sd_volumes(config, options)
-        %SD_VOLUMES Eta paper (Figures 8, S5-S9): voxel-wise SD over the protocols of the R1 maps, per model.
-        %   cortex_maps.sd_volumes(config) reads, per subject, the R1 maps of cortex_maps.cortical_surfaces step 2 (each
-        %   protocol rigidly registered to the reference series and resliced into its grid) and writes, per model (M0,
-        %   MB, MBc, M0E, ME), the voxel-wise SD over the protocols. Brain mask: GM + WM + CSF partial volume of the
-        %   CAT12 segmentation of the reference ME map (p1 + p2 + p3 > 0.5), covered (R1 > 0) by every protocol; SD
-        %   outside it is NaN. Each R1 map is first smoothed FWHM mm within the mask (normalised convolution:
-        %   smooth(R1 .* mask) ./ smooth(mask), Gaussian; 6 mm as on the surface in cortex_maps.cortical_surfaces).
+        %SD_VOLUMES Voxel-wise SD over the protocols of the R1 maps, per model (Figures 8, S5-S9).
+        %   er1.cortex_maps.sd_volumes(config)
+        %   er1.cortex_maps.sd_volumes(config, Name, Value)
         %
-        %   Options: Subjects, Set ('900': A-E900 in the C900 grid of session 1; '600': A-C600 in the C600 grid of
-        %   session 2), FWHM (6 mm), Overwrite (false).
+        %   Reads, per subject, the R1 maps of er1.cortex_maps.cortical_surfaces step 2 (each protocol rigidly
+        %   registered to the reference series and resliced into its grid) and writes, per model (M0, MB, MBc, M0E, ME),
+        %   the voxel-wise SD over the protocols. Brain mask: GM + WM + CSF of the CAT12 segmentation of the reference
+        %   ME map (p1 + p2 + p3 > 0.5), covered (R1 > 0) by every protocol; SD outside it is NaN. Each R1 map is first
+        %   smoothed within the mask (normalised convolution: smooth(R1 .* mask) ./ smooth(mask), Gaussian; 6 mm as on
+        %   the surface).
         %
-        %   Reads:  <work>/cat12/<sub>/[ses-2_C600/]vol/R1_protocol_<model>.nii (cortex_maps.cortical_surfaces);
-        %           CAT12 p1/p2/p3 of the reference
-        %   Writes: <work>/cat12/<sub>/[ses-2_C600/]vol/s<FWHM>SD<set>CSF_<model>.nii
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
         %
-        %   See also cortex_maps.cortical_surfaces, fig_maps.volume.
+        %   Options
+        %     'Subjects'    subjects (default all three)
+        %     'Set'         '900' (default: A-E900 in the C900 grid of session 1) or '600' (A-C600 in the C600 grid of
+        %                   session 2)
+        %     'FWHM'        smoothing [mm] (default 6)
+        %     'Overwrite'   true remakes maps that exist (default false)
+        %
+        %   Outputs (files)
+        %     <out>/cat12/<sub>/[ses-2_C600/]vol/s<FWHM>SD<set>CSF_<model>.nii
+        %
+        %   Reads: <out>/cat12/<sub>/[ses-2_C600/]vol/R1_<protocol>_<model>.nii; CAT12 p1-p3 of the reference.
+        %
+        %   See also er1.cortex_maps.cortical_surfaces, fig_maps.volume.
 
         arguments
-            config (1, 1) struct  = er1_setup()
+            config (1, 1) struct  = er1.config.setup()
             options.Subjects cell = {'sub-01', 'sub-02', 'sub-03'}
             options.Set (1, :) char {mustBeMember(options.Set, {'900', '600'})} = '900'
             options.FWHM (1, 1) double {mustBePositive} = 6
@@ -340,26 +364,41 @@ classdef cortex_maps
         end
 
         function result = eta_thickness(config, options)
-        %ETA_THICKNESS Eta paper: CAT12 cortical thickness and tissue volumes of one series against a constant eta.
-        %   cortex_maps.eta_thickness(config, 'Subjects', {subject}, 'Eta', eta) recomputes the R1 map of the series
-        %   options.Series (C900, ses-1) with the Sa2RAGE B1+ and each constant eta of options.Eta
-        %   (er1.model.constant_eta_r1, look-ups of eta_checks.eta_sweep) and runs CAT12 (segmentation and surfaces, as
-        %   cortex_maps.cortical_surfaces step 1) on it; eta NaN takes the ME map (Sa2RAGE B1+, eta(R1)) as the
-        %   reference. Per run, the CAT12 thickness of both hemispheres is resampled to the 164k average mesh (FWHM
-        %   options.FWHM). One call per (subject, eta) runs in parallel processes. result =
-        %   cortex_maps.eta_thickness(config,
-        %   'Collect', true) reads all finished runs: global mean and SD of the thickness, GM, WM and CSF volumes and
-        %   TIV (CAT12 report), and the median over the cortex of the resampled thickness.
+        %ETA_THICKNESS CAT12 cortical thickness and tissue volumes of one series against a constant eta.
+        %   er1.cortex_maps.eta_thickness(config)
+        %   er1.cortex_maps.eta_thickness(config, Name, Value)
+        %   result = er1.cortex_maps.eta_thickness(config, 'Collect', true)
         %
-        %   Reads:  recon, B1inMP2RAGE, B1valid, head mask, ATR1DEtaR1 of the series
-        %   Writes: <work>/cat12/<sub>/etascan/R1_<sub>_eta<100 eta>.nii (and _etaR1) (CAT12 input; CAT12 output in
-        %           <work>/cat12/derivatives/CAT*/<sub>/); <work>/cat12/<sub>/etascan/s<FWHM>.mesh.thickness.<name>.gii;
-        %           with Collect: results/eta_thickness.json
+        %   Recomputes the R1 map of the series with the Sa2RAGE B1+ and each constant eta of 'Eta'
+        %   (er1.model.constant_eta_r1, look-ups of er1.eta_checks.eta_sweep) and runs CAT12 on it (segmentation and
+        %   surfaces, as er1.cortex_maps.cortical_surfaces step 1); eta NaN takes the ME map (Sa2RAGE B1+, eta(R1)) as
+        %   the reference. Per run, the CAT12 thickness of both hemispheres is resampled to the 164k average mesh. The
+        %   runs of one call go in parallel processes. With 'Collect', all finished runs are read.
         %
-        %   See also cortex_maps.cortical_surfaces, er1.model.constant_eta_r1.
+        %   Inputs
+        %     config        struct of paths (default: er1.config.setup())
+        %
+        %   Options
+        %     'Subjects'    subjects (default all three)
+        %     'Eta'         the constant eta values (default [0.96:-0.01:0.80, NaN])
+        %     'Series'      the series (default 'C900')
+        %     'Session'     its session (default 'ses-1')
+        %     'FWHM'        smoothing of the thickness on the surface [mm] (default 6)
+        %     'Collect'     true reads the finished runs instead of running CAT12 (default false)
+        %
+        %   Outputs
+        %     result        with Collect: global mean and SD of the thickness, GM, WM and CSF volumes and TIV (CAT12
+        %                   report), and the median over the cortex of the resampled thickness, per subject and eta
+        %     files         <out>/cat12/<sub>/etascan/R1_<sub>_eta<100 eta>.nii (and _etaR1), the CAT12 output in
+        %                   <out>/cat12/derivatives/CAT*/<sub>/, s<FWHM>.mesh.thickness.<name>.gii; with Collect:
+        %                   results/eta_thickness.json
+        %
+        %   Reads: the complex images; derivatives B1inMP2RAGE, B1valid, head mask, ATR1DEtaR1 of the series.
+        %
+        %   See also er1.cortex_maps.cortical_surfaces, er1.model.constant_eta_r1.
 
         arguments
-            config (1, 1) struct           = er1_setup()
+            config (1, 1) struct           = er1.config.setup()
             options.Subjects cell          = {'sub-01', 'sub-02', 'sub-03'}
             options.Eta double             = [0.96:-0.01:0.80, NaN]
             options.Series (1, :) char     = 'C900'
@@ -372,8 +411,8 @@ classdef cortex_maps
         spm_jobman('initcfg');
         cat_get_defaults('extopts.expertgui', 2);
         % settings: series and subjects; one CAT12 run per subject and eta in cat12/<sub>/etascan
-        parameters = er1.io.analysis_config(config);
-        protocols  = er1.io.protocols(config, options.Session);
+        parameters = er1.config.analysis(config);
+        protocols  = er1.config.protocols(config, 'Session', options.Session);
         protocol   = protocols(strcmp({protocols.name}, options.Series));
         result     = struct();
         for subject = options.Subjects
@@ -397,12 +436,12 @@ classdef cortex_maps
                 cat12Folder = cat12_report_folder(config, name);
                 if isempty(cat12Folder)
                     % R1 with this constant eta (eta NaN: the ME map), written as CAT12 input
-                    reference = er1.io.find_derivative(config, subject{1}, protocol, 'ATR1DEtaR1');
+                    reference = er1.data.derivative(config, subject{1}, protocol, 'ATR1DEtaR1');
                     R1Volume  = spm_vol(reference);
                     if isnan(eta)
                         R1Map = spm_read_vols(R1Volume);
                     else
-                        R1Map = er1.model.constant_eta_r1(config, subject{1}, protocol, eta, parameters);
+                        R1Map = er1.model.constant_eta_r1(config, subject{1}, protocol, eta);
                     end
                     R1Map(~isfinite(R1Map) | R1Map < 0) = 0;
                     cat12Input       = fullfile(root, [name '.nii']);
@@ -476,13 +515,13 @@ function file = model_file(config, subject, protocol, model)
 % R1 map of one series for model M0, MB, M0E or ME
 switch model
     case 'M0'
-        file = er1.io.find_derivative(config, subject, protocol, 'ATR1D');
+        file = er1.data.derivative(config, subject, protocol, 'ATR1D');
     case 'MB'
-        file = er1.io.find_derivative(config, subject, protocol, 'ATR1DB1c');
+        file = er1.data.derivative(config, subject, protocol, 'ATR1DB1c');
     case 'ME'
-        file = er1.io.find_derivative(config, subject, protocol, 'ATR1DEtaR1');
+        file = er1.data.derivative(config, subject, protocol, 'ATR1DEtaR1');
     case 'M0E'
-        file = er1.io.find_derivative(config, subject, protocol, 'ATR1DEtaR1noB1');
+        file = er1.data.derivative(config, subject, protocol, 'ATR1DEtaR1noB1');
 end
 end
 
